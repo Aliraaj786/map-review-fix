@@ -191,54 +191,68 @@ function processData(silent = false) {
     let extractedReviews = [];
     let extractedBiz = {};
 
-    // Standard nested business reviews structures
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      if (Array.isArray(parsed.reviews)) {
-        extractedReviews = parsed.reviews;
-        extractedBiz = parsed.businessInfo || {};
-      } else if (Array.isArray(parsed.detailedReviews)) {
-        extractedReviews = parsed.detailedReviews;
-        extractedBiz = parsed;
-      } else if (parsed.reviewerName || parsed.stars || parsed.text) {
-        extractedReviews = [parsed];
-      } else {
-        // Look for any arrays of objects containing reviews
-        for (const key in parsed) {
-          if (Array.isArray(parsed[key]) && parsed[key].length > 0 && (parsed[key][0].reviewerName || parsed[key][0].text)) {
-            extractedReviews = parsed[key];
+    if (parsed && typeof parsed === 'object') {
+      // Case 1: Root is a single object (could contain reviews array, or be a single review, or place details)
+      if (!Array.isArray(parsed)) {
+        if (Array.isArray(parsed.reviews)) {
+          extractedReviews = parsed.reviews;
+          extractedBiz = parsed.businessInfo || parsed;
+        } else if (Array.isArray(parsed.detailedReviews)) {
+          extractedReviews = parsed.detailedReviews;
+          extractedBiz = parsed;
+        } else if (Array.isArray(parsed.reviewsData)) {
+          extractedReviews = parsed.reviewsData;
+          extractedBiz = parsed;
+        } else {
+          // Check if the object itself is a review
+          const isReview = parsed.reviewerName !== undefined || parsed.name !== undefined || parsed.author !== undefined || parsed.authorName !== undefined || 
+                           parsed.text !== undefined || parsed.comment !== undefined || parsed.reviewText !== undefined ||
+                           parsed.stars !== undefined || parsed.rating !== undefined || parsed.reviewRating !== undefined;
+                           
+          if (isReview) {
+            extractedReviews = [parsed];
+          } else {
             extractedBiz = parsed;
-            break;
           }
         }
-        if (extractedReviews.length === 0) {
-          extractedBiz = parsed;
-        }
-      }
-    }
-    // Root is array
-    else if (Array.isArray(parsed)) {
-      if (parsed.length > 0) {
+      } 
+      // Case 2: Root is an array
+      else if (Array.isArray(parsed) && parsed.length > 0) {
         if (Array.isArray(parsed[0].reviews)) {
           extractedReviews = parsed[0].reviews;
           extractedBiz = parsed[0];
         } else if (Array.isArray(parsed[0].detailedReviews)) {
           extractedReviews = parsed[0].detailedReviews;
           extractedBiz = parsed[0];
-        } else if (parsed[0].reviewerName || parsed[0].stars || parsed[0].text) {
-          extractedReviews = parsed;
-          extractedBiz = {
-            title: parsed[0].placeTitle || parsed[0].placeName || parsed[0].businessName || 'Google Business Listing',
-            website: parsed[0].placeWebsite || parsed[0].businessWebsite || '',
-            phone: parsed[0].placePhone || parsed[0].businessPhone || '',
-            address: parsed[0].placeAddress || parsed[0].businessAddress || '',
-            rating: parsed[0].placeRating || parsed[0].businessRating || ''
-          };
         } else {
-          for (let i = 0; i < parsed.length; i++) {
-            if (Array.isArray(parsed[i].reviews)) {
-              extractedReviews = parsed[i].reviews;
-              extractedBiz = parsed[i];
-              break;
+          // Check if first element contains review keys
+          const first = parsed[0];
+          const hasReviewKeys = first.text !== undefined || first.comment !== undefined || first.reviewText !== undefined ||
+                                first.stars !== undefined || first.rating !== undefined || first.reviewRating !== undefined ||
+                                first.reviewerName !== undefined || first.name !== undefined || first.authorName !== undefined || first.author !== undefined ||
+                                first.reviewId !== undefined || first.id !== undefined;
+                                
+          if (hasReviewKeys) {
+            extractedReviews = parsed;
+            extractedBiz = {
+              title: first.placeTitle || first.placeName || first.businessName || first.title || first.name || 'Google Business Listing',
+              website: first.placeWebsite || first.businessWebsite || first.website || '',
+              phone: first.placePhone || first.businessPhone || first.phone || '',
+              address: first.placeAddress || first.businessAddress || first.address || '',
+              rating: first.placeRating || first.businessRating || first.rating || ''
+            };
+          } else {
+            // Check other items for nested reviews
+            for (let i = 0; i < parsed.length; i++) {
+              if (Array.isArray(parsed[i].reviews)) {
+                extractedReviews = parsed[i].reviews;
+                extractedBiz = parsed[i];
+                break;
+              } else if (Array.isArray(parsed[i].detailedReviews)) {
+                extractedReviews = parsed[i].detailedReviews;
+                extractedBiz = parsed[i];
+                break;
+              }
             }
           }
         }
@@ -251,15 +265,17 @@ function processData(silent = false) {
     }
 
     rawReviews = extractedReviews.map((rev, index) => {
+      const starsVal = rev.stars !== undefined ? rev.stars : (rev.rating !== undefined ? rev.rating : (rev.reviewRating !== undefined ? rev.reviewRating : (rev.score !== undefined ? rev.score : 3)));
+      
       return {
         reviewId: rev.reviewId || rev.id || `rev_${index}_${Date.now()}`,
-        reviewerName: rev.reviewerName || rev.name || rev.authorName || 'Anonymous',
+        reviewerName: rev.reviewerName || rev.name || rev.authorName || rev.author || rev.displayName || 'Anonymous',
         reviewerNumberOfReviews: rev.reviewerNumberOfReviews || rev.reviewsCount || '',
-        stars: Number(rev.stars || rev.rating || rev.reviewRating || 3),
-        text: rev.text || rev.reviewText || rev.comment || '',
-        publishAt: rev.publishAt || rev.publishedAt || rev.publishedAtDate || rev.date || 'Recently',
+        stars: Number(starsVal),
+        text: rev.text || rev.reviewText || rev.comment || rev.textTranslated || '',
+        publishAt: rev.publishAt || rev.publishedAt || rev.publishedAtDate || rev.date || rev.publishedDate || 'Recently',
         reviewLanguage: rev.reviewLanguage || rev.language || rev.reviewLanguageCode || '',
-        reviewUrl: rev.reviewUrl || rev.url || rev.link || ''
+        reviewUrl: rev.reviewUrl || rev.url || rev.link || rev.reviewLink || ''
       };
     });
 
