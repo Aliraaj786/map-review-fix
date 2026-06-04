@@ -264,18 +264,50 @@ function processData(silent = false) {
       return;
     }
 
+    // Helper to find CID in URL or object
+    const findCid = (obj, reviewsArr) => {
+      if (obj.cid) return obj.cid;
+      if (obj.placeId) return obj.placeId;
+      if (obj.placeCid) return obj.placeCid;
+      if (obj.url && typeof obj.url === 'string' && obj.url.includes('cid=')) {
+        const m = obj.url.match(/cid=(\d+)/);
+        if (m) return m[1];
+      }
+      if (obj.link && typeof obj.link === 'string' && obj.link.includes('cid=')) {
+        const m = obj.link.match(/cid=(\d+)/);
+        if (m) return m[1];
+      }
+      if (reviewsArr && reviewsArr.length > 0) {
+        const firstRev = reviewsArr[0];
+        if (firstRev.cid) return firstRev.cid;
+        if (firstRev.placeCid) return firstRev.placeCid;
+      }
+      return '';
+    };
+
+    const cidVal = findCid(extractedBiz, extractedReviews);
+
     rawReviews = extractedReviews.map((rev, index) => {
       const starsVal = rev.stars !== undefined ? rev.stars : (rev.rating !== undefined ? rev.rating : (rev.reviewRating !== undefined ? rev.reviewRating : (rev.score !== undefined ? rev.score : 3)));
       
+      const revId = rev.reviewId || rev.id || `rev_${index}_${Date.now()}`;
+      let reviewUrl = rev.reviewUrl || rev.url || rev.link || rev.reviewLink || '';
+      
+      const itemCid = rev.cid || rev.placeCid || cidVal;
+      if (!reviewUrl && revId && itemCid) {
+        // Construct direct Google reviews deep link
+        reviewUrl = `https://www.google.com/maps/reviews/data=!4m8!14m7!1m6!2s${itemCid}!2m2!1i203!2i182!3m1!1s${revId}`;
+      }
+      
       return {
-        reviewId: rev.reviewId || rev.id || `rev_${index}_${Date.now()}`,
+        reviewId: revId,
         reviewerName: rev.reviewerName || rev.name || rev.authorName || rev.author || rev.displayName || 'Anonymous',
         reviewerNumberOfReviews: rev.reviewerNumberOfReviews || rev.reviewsCount || '',
         stars: Number(starsVal),
         text: rev.text || rev.reviewText || rev.comment || rev.textTranslated || '',
         publishAt: rev.publishAt || rev.publishedAt || rev.publishedAtDate || rev.date || rev.publishedDate || 'Recently',
         reviewLanguage: rev.reviewLanguage || rev.language || rev.reviewLanguageCode || '',
-        reviewUrl: rev.reviewUrl || rev.url || rev.link || rev.reviewLink || ''
+        reviewUrl: reviewUrl
       };
     });
 
@@ -285,7 +317,8 @@ function processData(silent = false) {
       phone: extractedBiz.phone || extractedBiz.phoneNumber || extractedBiz.placePhone || '',
       address: extractedBiz.address || extractedBiz.fullAddress || extractedBiz.placeAddress || extractedBiz.street || '',
       email: extractedBiz.email || (extractedBiz.emails && Array.isArray(extractedBiz.emails) ? extractedBiz.emails[0] : (extractedBiz.emails || '')),
-      rating: Number(extractedBiz.rating || extractedBiz.stars || extractedBiz.score || 0)
+      rating: Number(extractedBiz.rating || extractedBiz.stars || extractedBiz.score || 0),
+      cid: cidVal
     };
 
     if (!businessInfo.email && extractedBiz.contactInfo && typeof extractedBiz.contactInfo === 'object') {
