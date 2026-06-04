@@ -288,27 +288,29 @@ function processData(silent = false) {
     const cidVal = findCid(extractedBiz, extractedReviews);
 
     rawReviews = extractedReviews.map((rev, index) => {
-      const starsVal = rev.stars !== undefined ? rev.stars : (rev.rating !== undefined ? rev.rating : (rev.reviewRating !== undefined ? rev.reviewRating : (rev.score !== undefined ? rev.score : 3)));
+      const starsVal = rev.stars !== undefined ? rev.stars : (rev.rating !== undefined ? rev.rating : (rev.reviewRating !== undefined ? rev.reviewRating : (rev.review_rating !== undefined ? rev.review_rating : (rev.score !== undefined ? rev.score : 3))));
       
-      const revId = rev.reviewId || rev.id || `rev_${index}_${Date.now()}`;
-      let reviewUrl = rev.reviewUrl || rev.url || rev.link || rev.reviewLink || '';
+      const revId = rev.reviewId || rev.review_id || rev.id || '';
+      const finalRevId = revId || `rev_${index}_${Date.now()}`;
       
-      const itemCid = rev.cid || rev.placeCid || cidVal;
+      let reviewUrl = rev.reviewUrl || rev.review_url || rev.url || rev.link || rev.reviewLink || rev.review_link || '';
+      
+      const itemCid = rev.cid || rev.placeCid || rev.place_cid || cidVal;
       if (!reviewUrl && revId && itemCid) {
         // Construct direct Google reviews deep link
         reviewUrl = `https://www.google.com/maps/reviews/data=!4m8!14m7!1m6!2s${itemCid}!2m2!1i203!2i182!3m1!1s${revId}`;
       }
       
       return {
-        reviewId: revId,
-        reviewerName: rev.reviewerName || rev.name || rev.authorName || rev.author || rev.displayName || 'Anonymous',
-        reviewerNumberOfReviews: rev.reviewerNumberOfReviews || rev.reviewsCount || '',
+        reviewId: finalRevId,
+        reviewerName: rev.reviewerName || rev.reviewer_name || rev.name || rev.authorName || rev.author_name || rev.author || rev.displayName || rev.display_name || 'Anonymous',
+        reviewerNumberOfReviews: rev.reviewerNumberOfReviews || rev.reviewer_number_of_reviews || rev.reviewsCount || rev.reviews_count || '',
         stars: Number(starsVal),
-        text: rev.text || rev.reviewText || rev.comment || rev.textTranslated || '',
-        publishAt: rev.publishAt || rev.publishedAt || rev.publishedAtDate || rev.date || rev.publishedDate || 'Recently',
-        reviewLanguage: rev.reviewLanguage || rev.language || rev.reviewLanguageCode || '',
+        text: rev.text || rev.reviewText || rev.review_text || rev.comment || rev.textTranslated || rev.text_translated || '',
+        publishAt: rev.publishAt || rev.published_at || rev.publishedAt || rev.published_at || rev.publishedAtDate || rev.date || rev.publishedDate || rev.published_date || 'Recently',
+        reviewLanguage: rev.reviewLanguage || rev.review_language || rev.language || rev.reviewLanguageCode || rev.review_language_code || '',
         reviewUrl: reviewUrl,
-        reviewerUrl: rev.reviewerUrl || rev.authorUrl || rev.reviewerLink || rev.authorLink || rev.reviewerProfileUrl || rev.authorProfileUrl || ''
+        reviewerUrl: rev.reviewerUrl || rev.reviewer_url || rev.authorUrl || rev.author_url || rev.reviewerLink || rev.reviewer_link || rev.authorLink || rev.author_link || rev.reviewerProfileUrl || rev.reviewer_profile_url || rev.authorProfileUrl || rev.author_profile_url || ''
       };
     });
 
