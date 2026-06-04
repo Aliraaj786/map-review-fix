@@ -176,15 +176,15 @@ toggleSidebarBtn.addEventListener('click', () => {
   appMain.classList.toggle('collapsed-sidebar');
 });
 
-// Helper to extract values by searching key patterns (case insensitive, ignoring underscores)
 function extractValueByPattern(obj, patterns) {
   if (!obj || typeof obj !== 'object') return undefined;
   const keys = Object.keys(obj);
   
+  // Pass 1: exact match (normalized)
   for (const pattern of patterns) {
+    const normalizedPattern = pattern.toLowerCase().replace(/_/g, '').replace(/ /g, '');
     const matchedKey = keys.find(k => {
       const normalizedKey = k.toLowerCase().replace(/_/g, '').replace(/ /g, '');
-      const normalizedPattern = pattern.toLowerCase().replace(/_/g, '').replace(/ /g, '');
       return normalizedKey === normalizedPattern;
     });
     
@@ -192,8 +192,9 @@ function extractValueByPattern(obj, patterns) {
       const val = obj[matchedKey];
       // If it's a nested object (e.g. author: { name: "..." }), try to extract sub-properties
       if (typeof val === 'object' && !Array.isArray(val)) {
-        if (pattern === 'reviewer' || pattern === 'author') {
-          const nameVal = val.name || val.reviewerName || val.authorName || val.displayName || val.display_name;
+        const lp = pattern.toLowerCase();
+        if (lp === 'reviewer' || lp === 'author' || lp === 'user') {
+          const nameVal = val.name || val.reviewerName || val.authorName || val.displayName || val.display_name || val.username;
           if (nameVal) return nameVal;
           const urlVal = val.url || val.link || val.profileUrl || val.profile_url;
           if (urlVal) return urlVal;
@@ -203,6 +204,70 @@ function extractValueByPattern(obj, patterns) {
     }
   }
   return undefined;
+}
+
+// Auto-detect review field keys by scanning multiple samples
+function autoDetectKeys(reviewsArr, bizInfo) {
+  const bizName = (bizInfo && (bizInfo.title || bizInfo.name || bizInfo.businessName || '')) || '';
+  let nameKey = null, textKey = null, starsKey = null, dateKey = null;
+
+  // Scan up to 10 reviews to find one with non-null values
+  const samplesToCheck = reviewsArr.slice(0, Math.min(10, reviewsArr.length));
+  
+  for (const sample of samplesToCheck) {
+    if (!sample || typeof sample !== 'object') continue;
+    const sampleKeys = Object.keys(sample);
+    
+    for (const key of sampleKeys) {
+      const val = sample[key];
+      if (val === null || val === undefined) continue;
+      const kNorm = key.toLowerCase().replace(/_/g, '');
+
+      // Name detection: string, short, not URL, not hash
+      if (!nameKey && typeof val === 'string' && val.trim() !== '' && val.length < 150) {
+        if (!val.includes('http') && !val.match(/^[A-Za-z0-9+\/=]{20,}$/)) {
+          if (kNorm.includes('name') || kNorm.includes('author') || kNorm.includes('user') || kNorm.includes('reviewer') || kNorm.includes('profile') || kNorm.includes('contributor')) {
+            // Skip keys that are clearly place-level
+            if (!kNorm.includes('place') && !kNorm.includes('business') && !kNorm.includes('category')) {
+              if (String(val) !== String(bizName)) {
+                nameKey = key;
+              }
+            }
+          }
+        }
+      }
+
+      // Text detection: string with some length
+      if (!textKey && typeof val === 'string' && val.trim() !== '') {
+        if (kNorm.includes('text') || kNorm.includes('comment') || kNorm.includes('body') || kNorm.includes('content') || kNorm.includes('snippet') || kNorm.includes('description')) {
+          if (!kNorm.includes('id') && !kNorm.includes('url') && !kNorm.includes('link') && !kNorm.includes('response') && !kNorm.includes('owner')) {
+            textKey = key;
+          }
+        }
+      }
+
+      // Stars detection: number 1-5
+      if (!starsKey && typeof val === 'number' && val >= 1 && val <= 5 && Number.isFinite(val)) {
+        if (kNorm.includes('star') || kNorm.includes('rating') || kNorm.includes('score')) {
+          if (!kNorm.includes('total') && !kNorm.includes('place') && !kNorm.includes('business') && !kNorm.includes('overall')) {
+            starsKey = key;
+          }
+        }
+      }
+
+      // Date detection
+      if (!dateKey && typeof val === 'string' && val.trim() !== '') {
+        if (kNorm.includes('date') || kNorm.includes('time') || kNorm.includes('publish') || kNorm.includes('created') || kNorm.includes('posted') || kNorm.includes('ago')) {
+          dateKey = key;
+        }
+      }
+    }
+    
+    // Stop if we found all keys
+    if (nameKey && textKey && starsKey && dateKey) break;
+  }
+  
+  return { nameKey, textKey, starsKey, dateKey };
 }
 
 // JSON Parser with normalization
@@ -267,8 +332,8 @@ function processData(silent = false) {
               title: first.placeTitle || first.placeName || first.businessName || first.title || first.name || 'Google Business Listing',
               website: first.placeWebsite || first.businessWebsite || first.website || '',
               phone: first.placePhone || first.businessPhone || first.phone || '',
-              address: first.placeAddress || first.businessAddress || first.address || '',
-              rating: first.placeRating || first.businessRating || first.rating || ''
+              address: first.placeAddress || first.businessAddress || first.address || first.fullAddress || '',
+              rating: first.placeRating || first.businessRating || first.totalScore || first.rating || ''
             };
           } else {
             // Check other items for nested reviews
@@ -341,13 +406,11 @@ function processData(silent = false) {
       
       const itemCid = rev.cid || rev.placeCid || rev.place_cid || cidVal;
       if (!reviewUrl && revId && itemCid) {
-        // Construct direct Google reviews deep link
         reviewUrl = `https://www.google.com/maps/reviews/data=!4m8!14m7!1m6!2s${itemCid}!2m2!1i203!2i182!3m1!1s${revId}`;
       }
       
-      // Safely extract other properties
-      // Reviewer name: try review-specific keys first, only use 'name' if it doesn't match business name
-      let reviewerName = extractValueByPattern(rev, ['reviewerName', 'reviewer_name', 'authorName', 'author_name', 'displayName', 'display_name', 'author', 'reviewer']);
+      // Reviewer name: try review-specific keys first, only use 'name' if it doesn't match business
+      let reviewerName = extractValueByPattern(rev, ['reviewerName', 'reviewer_name', 'authorName', 'author_name', 'displayName', 'display_name', 'author', 'reviewer', 'user']);
       if (!reviewerName) {
         const nameVal = rev.name || rev.title;
         const knownBizName = extractedBiz.title || extractedBiz.name || extractedBiz.businessName || '';
@@ -356,11 +419,9 @@ function processData(silent = false) {
         }
       }
       reviewerName = reviewerName || 'Anonymous';
-      // Reviewer review count: exclude business-level 'reviewsCount' to avoid showing business total
       const reviewerNumberOfReviews = extractValueByPattern(rev, ['reviewerNumberOfReviews', 'reviewer_number_of_reviews', 'reviewerReviewsCount', 'reviewer_reviews_count', 'authorReviewsCount']) || '';
-      // Review text: exclude 'review' pattern (it's a review ID hash in many scrapers)
-      const text = extractValueByPattern(rev, ['text', 'reviewText', 'review_text', 'comment', 'commentText', 'comment_text', 'body', 'textTranslated', 'text_translated']) || '';
-      const publishAt = extractValueByPattern(rev, ['publishAt', 'publish_at', 'publishedAt', 'published_at', 'publishedAtDate', 'date', 'publishedDate', 'published_date', 'time', 'relativeTime', 'relative_time', 'timeDescription', 'time_description']) || 'Recently';
+      const text = extractValueByPattern(rev, ['text', 'reviewText', 'review_text', 'comment', 'commentText', 'comment_text', 'body', 'textTranslated', 'text_translated', 'snippet', 'content', 'reviewBody', 'review_body']) || '';
+      const publishAt = extractValueByPattern(rev, ['publishAt', 'publish_at', 'publishedAt', 'published_at', 'publishedAtDate', 'date', 'publishedDate', 'published_date', 'time', 'relativeTime', 'relative_time', 'timeDescription', 'time_description', 'reviewDate', 'review_date', 'createdAt', 'created_at', 'postedAt', 'posted_at']) || 'Recently';
       const reviewLanguage = extractValueByPattern(rev, ['reviewLanguage', 'review_language', 'language', 'reviewLanguageCode', 'review_language_code', 'review_language']) || '';
 
       return {
@@ -376,13 +437,58 @@ function processData(silent = false) {
       };
     });
 
+    // === AUTO-DETECTION FALLBACK ===
+    // If most reviews ended up as Anonymous/blank, try smart key detection
+    const sampleSize = Math.min(5, rawReviews.length);
+    const blankCount = rawReviews.slice(0, sampleSize).filter(r => r.reviewerName === 'Anonymous' && r.text === '').length;
+    
+    if (blankCount >= Math.max(1, sampleSize - 1) && rawReviews.length > 0) {
+      console.warn('[ReviewModerator] Standard key detection failed. Running auto-detection...');
+      console.warn('[ReviewModerator] First raw review keys:', Object.keys(extractedReviews[0]));
+      console.warn('[ReviewModerator] First raw review:', extractedReviews[0]);
+      
+      const autoKeys = autoDetectKeys(extractedReviews, extractedBiz);
+      console.warn('[ReviewModerator] Auto-detected keys:', autoKeys);
+      
+      if (autoKeys.nameKey || autoKeys.textKey || autoKeys.starsKey || autoKeys.dateKey) {
+        rawReviews = extractedReviews.map((rev, index) => {
+          const prev = rawReviews[index];
+          
+          let autoName = prev.reviewerName;
+          if (autoKeys.nameKey && rev[autoKeys.nameKey] != null && String(rev[autoKeys.nameKey]).trim() !== '') {
+            autoName = String(rev[autoKeys.nameKey]);
+          }
+          
+          let autoText = prev.text;
+          if (autoKeys.textKey && rev[autoKeys.textKey] != null) {
+            autoText = String(rev[autoKeys.textKey]);
+          }
+          
+          let autoStars = prev.stars;
+          if (autoKeys.starsKey && rev[autoKeys.starsKey] != null) {
+            const s = Number(rev[autoKeys.starsKey]);
+            if (Number.isFinite(s)) autoStars = Math.max(0, Math.min(5, Math.floor(s)));
+          }
+          
+          let autoDate = prev.publishAt;
+          if (autoKeys.dateKey && rev[autoKeys.dateKey] != null && String(rev[autoKeys.dateKey]).trim() !== '') {
+            autoDate = String(rev[autoKeys.dateKey]);
+          }
+          
+          return { ...prev, reviewerName: autoName, text: autoText, stars: autoStars, publishAt: autoDate };
+        });
+        
+        if (!silent) showToast(`Auto-detected keys: name=${autoKeys.nameKey || '?'}, text=${autoKeys.textKey || '?'}, stars=${autoKeys.starsKey || '?'}`);
+      }
+    }
+
     businessInfo = {
-      title: extractedBiz.title || extractedBiz.name || extractedBiz.businessName || 'Business Listing',
+      title: extractedBiz.title || extractedBiz.name || extractedBiz.businessName || extractedBiz.placeName || 'Business Listing',
       website: extractedBiz.website || extractedBiz.websiteUrl || extractedBiz.placeWebsite || '',
       phone: extractedBiz.phone || extractedBiz.phoneNumber || extractedBiz.placePhone || '',
       address: extractedBiz.address || extractedBiz.fullAddress || extractedBiz.placeAddress || extractedBiz.street || '',
       email: extractedBiz.email || (extractedBiz.emails && Array.isArray(extractedBiz.emails) ? extractedBiz.emails[0] : (extractedBiz.emails || '')),
-      rating: Number(extractedBiz.rating || extractedBiz.stars || extractedBiz.score || 0),
+      rating: Number(extractedBiz.totalScore || extractedBiz.rating || extractedBiz.stars || extractedBiz.score || 0),
       cid: cidVal
     };
 
@@ -928,7 +1034,7 @@ function renderReviewsFeed() {
     }
 
     const starsNum = Math.max(0, Math.min(5, Math.floor(Number(rev.stars) || 3)));
-    let starString = '★'.repeat(starsNum) + '☆'.repeat(5 - starsNum);
+    let starString = '<span style="color:#eab308">'.concat('★'.repeat(starsNum), '</span><span style="color:#3f3f46">'.concat('★'.repeat(5 - starsNum), '</span>'));
     const initials = rev.reviewerName ? rev.reviewerName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : '?';
 
     // Render Policy Badges inside card
@@ -996,7 +1102,7 @@ function renderReviewsFeed() {
           </div>
         </div>
         <div class="review-stars-badge">
-          <span class="stars-rating" style="color: #eab308">${starString}</span>
+          <span class="stars-rating">${starString}</span>
           <span class="sentiment-badge ${sentimentClass}">${sentimentText}</span>
         </div>
       </div>
