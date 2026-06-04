@@ -955,8 +955,7 @@ function renderReviewsFeed() {
           <button class="card-action-link btn-copy-card-text" data-key="${escapeHtml(key)}">📋 Copy Details</button>
           ${violations.length > 0 ? `<button class="card-action-link btn-appeal-copy" data-key="${escapeHtml(key)}">🚩 Copy Appeal Template</button>` : ''}
           ${isForeign && !translation ? `<button class="card-action-link btn-translate-retry" data-id="${escapeHtml(rev.reviewId)}">Retry Translation 🌐</button>` : ''}
-          ${rev.reviewerUrl ? `<a href="${escapeHtml(rev.reviewerUrl)}" target="_blank" class="card-action-link contributor-link" style="color: var(--accent-indigo); border-color: var(--accent-indigo-border); background-color: var(--accent-indigo-bg);">Reviewer Profile 👤</a>` : ''}
-          ${rev.reviewUrl ? `<a href="${escapeHtml(rev.reviewUrl)}" target="_blank" class="card-action-link original-link">Google Maps Link 🔗</a>` : ''}
+          ${(rev.reviewerUrl || rev.reviewUrl) ? `<a href="${escapeHtml(rev.reviewerUrl || rev.reviewUrl)}" target="_blank" class="card-action-link original-link" style="color: var(--accent-indigo); border-color: var(--accent-indigo-border); background-color: var(--accent-indigo-bg);">Reviewer Profile 👤</a>` : ''}
         </div>
       </div>
     `;
