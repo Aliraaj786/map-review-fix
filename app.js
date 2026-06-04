@@ -307,7 +307,8 @@ function processData(silent = false) {
         text: rev.text || rev.reviewText || rev.comment || rev.textTranslated || '',
         publishAt: rev.publishAt || rev.publishedAt || rev.publishedAtDate || rev.date || rev.publishedDate || 'Recently',
         reviewLanguage: rev.reviewLanguage || rev.language || rev.reviewLanguageCode || '',
-        reviewUrl: reviewUrl
+        reviewUrl: reviewUrl,
+        reviewerUrl: rev.reviewerUrl || rev.authorUrl || rev.reviewerLink || rev.authorLink || rev.reviewerProfileUrl || rev.authorProfileUrl || ''
       };
     });
 
@@ -915,12 +916,14 @@ function renderReviewsFeed() {
     card.className = `review-card ${isAddressed ? 'addressed' : ''} ${isReported ? 'reported' : ''}`;
     card.id = `card-${rev.reviewId}`;
 
+    const nameHtml = rev.reviewerUrl ? `<a href="${escapeHtml(rev.reviewerUrl)}" target="_blank" class="reviewer-name-link">${escapeHtml(rev.reviewerName)}</a>` : escapeHtml(rev.reviewerName);
+
     card.innerHTML = `
       <div class="review-card-header">
         <div class="reviewer-profile">
           <div class="reviewer-avatar">${initials}</div>
           <div class="reviewer-meta">
-            <span class="reviewer-name">${escapeHtml(rev.reviewerName)}</span>
+            <span class="reviewer-name">${nameHtml}</span>
             <span class="reviewer-sub">${escapeHtml(rev.publishAt)} ${rev.reviewerNumberOfReviews ? `• ${rev.reviewerNumberOfReviews} reviews` : ''}</span>
           </div>
         </div>
@@ -952,6 +955,7 @@ function renderReviewsFeed() {
           <button class="card-action-link btn-copy-card-text" data-key="${escapeHtml(key)}">📋 Copy Details</button>
           ${violations.length > 0 ? `<button class="card-action-link btn-appeal-copy" data-key="${escapeHtml(key)}">🚩 Copy Appeal Template</button>` : ''}
           ${isForeign && !translation ? `<button class="card-action-link btn-translate-retry" data-id="${escapeHtml(rev.reviewId)}">Retry Translation 🌐</button>` : ''}
+          ${rev.reviewerUrl ? `<a href="${escapeHtml(rev.reviewerUrl)}" target="_blank" class="card-action-link contributor-link" style="color: var(--accent-indigo); border-color: var(--accent-indigo-border); background-color: var(--accent-indigo-bg);">Reviewer Profile 👤</a>` : ''}
           ${rev.reviewUrl ? `<a href="${escapeHtml(rev.reviewUrl)}" target="_blank" class="card-action-link original-link">Google Maps Link 🔗</a>` : ''}
         </div>
       </div>

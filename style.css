@@ -1124,3 +1124,14 @@ textarea:focus {
     grid-template-columns: 1fr;
   }
 }
+
+.reviewer-name-link {
+  color: var(--text-primary);
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.reviewer-name-link:hover {
+  color: var(--accent-indigo) !important;
+  text-decoration: underline !important;
+}
