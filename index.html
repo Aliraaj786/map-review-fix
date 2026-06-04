@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Google Maps Reviews Analyzer & Translator | Sharim Studios</title>
+  <!-- Google Fonts: Inter & Outfit -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="logo-area">
+        <div class="logo-icon">📊</div>
+        <div class="logo-text">
+          <h1>ReviewAnalyzer</h1>
+          <span>by <a href="https://sharimstudios.com" target="_blank" class="brand-link">sharimstudios.com</a></span>
+        </div>
+      </div>
+      <div class="header-status" id="translationStatus">
+        <span class="status-dot green"></span>Ready to analyze
+      </div>
+    </header>
+
+    <main class="app-main">
+      <!-- Left Panel: Input & Analytics -->
+      <section class="panel input-panel">
+        <div class="panel-header">
+          <h2>1. Scraped JSON Reviews</h2>
+          <p>Paste raw Google Maps reviews JSON data here.</p>
+        </div>
+
+        <div class="textarea-wrapper">
+          <textarea id="jsonInput" placeholder='[
+  {
+    "reviewerName": "Maria Lopez",
+    "stars": 2,
+    "text": "El servicio fue muy lento y la comida estaba fría. No lo recomiendo.",
+    "publishAt": "2 weeks ago",
+    "reviewLanguage": "es",
+    "reviewUrl": "https://maps.google.com/review-link"
+  }
+]'></textarea>
+          <div class="textarea-actions">
+            <button id="clearBtn" class="btn btn-secondary btn-sm">Clear</button>
+            <button id="loadSampleBtn" class="btn btn-secondary btn-sm">Load Sample Data</button>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="panel-header">
+          <h2>2. Sentiment Breakdown</h2>
+          <p>Automatic classification by star rating.</p>
+        </div>
+
+        <!-- Sentiment Analytics Widget -->
+        <div class="sentiment-breakdown">
+          <div class="rating-overall">
+            <div class="overall-score" id="avgRatingScore">-</div>
+            <div class="overall-stars" id="avgRatingStars">⭐⭐⭐⭐⭐</div>
+            <div class="overall-label">Average Rating</div>
+          </div>
+          
+          <div class="breakdown-bars">
+            <!-- Positive -->
+            <div class="breakdown-row">
+              <span class="bar-label">Positive (4-5★)</span>
+              <div class="bar-track">
+                <div class="bar-fill positive" id="posBar" style="width: 0%"></div>
+              </div>
+              <span class="bar-count" id="posCountVal">0</span>
+            </div>
+            <!-- Moderate -->
+            <div class="breakdown-row">
+              <span class="bar-label">Moderate (3★)</span>
+              <div class="bar-track">
+                <div class="bar-fill moderate" id="modBar" style="width: 0%"></div>
+              </div>
+              <span class="bar-count" id="modCountVal">0</span>
+            </div>
+            <!-- Negative -->
+            <div class="breakdown-row">
+              <span class="bar-label">Negative (1-2★)</span>
+              <div class="bar-track">
+                <div class="bar-fill negative" id="negBar" style="width: 0%"></div>
+              </div>
+              <span class="bar-count" id="negCountVal">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- Translation Queue Progress -->
+        <div class="translation-progress-card" id="translationProgressCard" style="display: none;">
+          <h4>🌐 Auto-Translation Queue</h4>
+          <p id="transProgressLabel">Idle</p>
+          <div class="bar-track sm">
+            <div class="bar-fill indigo" id="transProgressBar" style="width: 0%"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Business Info, Filters & Reviews List -->
+      <section class="panel main-workspace">
+        
+        <!-- Business Information Card -->
+        <div class="business-info-card" id="businessInfoCard" style="display: none;">
+          <div class="business-meta-header">
+            <div>
+              <span class="business-tag">📍 Business Info</span>
+              <h2 class="business-title" id="bizTitle">Unnamed Business</h2>
+            </div>
+            <div class="biz-stars" id="bizStars">-</div>
+          </div>
+          <div class="business-details-grid">
+            <div class="detail-item" id="bizWebsiteRow">
+              <span class="detail-icon">🌐</span>
+              <div class="detail-content">
+                <span class="detail-label">Website</span>
+                <span class="detail-val" id="bizWebsite">-</span>
+              </div>
+            </div>
+            <div class="detail-item" id="bizPhoneRow">
+              <span class="detail-icon">📞</span>
+              <div class="detail-content">
+                <span class="detail-label">Phone</span>
+                <span class="detail-val" id="bizPhone">-</span>
+              </div>
+            </div>
+            <div class="detail-item" id="bizEmailRow">
+              <span class="detail-icon">✉️</span>
+              <div class="detail-content">
+                <span class="detail-label">Email / Contacts</span>
+                <span class="detail-val" id="bizEmail">-</span>
+              </div>
+            </div>
+            <div class="detail-item" id="bizAddressRow">
+              <span class="detail-icon">🏠</span>
+              <div class="detail-content">
+                <span class="detail-label">Address</span>
+                <span class="detail-val" id="bizAddress">-</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Action / Export Controls -->
+        <div class="workspace-controls-header">
+          <div class="tabs-wrapper">
+            <button class="tab-btn active" data-tab="all">All Reviews (<span id="tabCountAll">0</span>)</button>
+            <button class="tab-btn" data-tab="positive">Positive (<span id="tabCountPos">0</span>)</button>
+            <button class="tab-btn" data-tab="moderate">Moderate (<span id="tabCountMod">0</span>)</button>
+            <button class="tab-btn" data-tab="negative">Negative (<span id="tabCountNeg">0</span>)</button>
+          </div>
+          <div class="export-actions">
+            <button id="copyClipboardBtn" class="btn btn-outline btn-sm" disabled>📋 Copy</button>
+            <button id="downloadCsvBtn" class="btn btn-outline btn-sm" disabled>📥 CSV</button>
+            <button id="downloadReportBtn" class="btn btn-primary btn-sm" disabled>📄 Report Document</button>
+          </div>
+        </div>
+
+        <!-- Massive Keyword Filtering Panel -->
+        <div class="keyword-filter-panel">
+          <div class="search-box-wrapper">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="searchInput" placeholder="Search keywords in reviews (e.g. food, waiting, staff)..." />
+            <button id="clearSearchBtn" class="clear-search-btn" style="display: none;">&times;</button>
+          </div>
+          <div class="quick-tags-wrapper">
+            <span class="tags-label">Quick Negative Filters:</span>
+            <div class="filter-tags">
+              <button class="tag-btn" data-keywords="rude,manager,attitude,ignored,staff,employee,service,owner">👤 Service / Staff</button>
+              <button class="tag-btn" data-keywords="slow,wait,long wait,delay,hours,late,waiting,line">⏳ Wait Time / Delay</button>
+              <button class="tag-btn" data-keywords="dirty,smell,clean,hair,messy,gross,sanitary,disgusting">🧹 Cleanliness / Quality</button>
+              <button class="tag-btn" data-keywords="expensive,overpriced,ripoff,charge,billing,price,cost,money">💰 Price / Value</button>
+              <button class="tag-btn" data-keywords="worst,terrible,bad,horrible,never again,disappoint,waste,scam,trash">⚠️ Severe Negatives</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Feed List of Reviews -->
+        <div class="reviews-feed-container">
+          <div class="feed-header">
+            <h3>Reviews Feed (<span id="filteredReviewsCount">0</span> showing)</h3>
+            <div class="feed-filter-summary" id="feedFilterSummary"></div>
+          </div>
+
+          <div class="reviews-list" id="reviewsList">
+            <div class="empty-state">
+              <div class="empty-icon">📂</div>
+              <div class="empty-text">No reviews loaded yet. Paste Google Maps JSON on the left to start analyzing.</div>
+            </div>
+          </div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- Custom Build Banner -->
+    <section class="cta-banner">
+      <div class="cta-content">
+        <h2>Need an Advanced Google Maps Scraper or Custom AI Voice Pipeline?</h2>
+        <p>Get in touch with the automation specialists at <a href="https://sharimstudios.com" target="_blank">sharimstudios.com</a> to accelerate your local marketing outreach.</p>
+      </div>
+      <div class="cta-action">
+        <button id="openContactModalBtn" class="btn btn-primary">Inquire Custom Project</button>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+      <p>Built with ❤️ by <a href="https://sharimstudios.com" target="_blank">sharimstudios.com</a></p>
+    </footer>
+
+    <!-- Contact Modal -->
+    <div id="contactModal" class="modal-overlay">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Inquire About a Custom Build</h3>
+          <button id="closeModalBtn" class="close-btn">&times;</button>
+        </div>
+        <form id="contactForm" class="modal-form">
+          <div class="form-group">
+            <label for="clientName">Your Name</label>
+            <input type="text" id="clientName" placeholder="e.g. John Doe" required />
+          </div>
+          <div class="form-group">
+            <label for="projectType">What do you need built?</label>
+            <select id="projectType" class="select-control" required>
+              <option value="AI Voice Agents">AI Voice Agents & Automations</option>
+              <option value="Custom Web Projects">Custom Web Projects & Landing Pages</option>
+              <option value="Custom Scraping Tools">Custom Scraping & Lead Extraction</option>
+              <option value="Other Project">Other Custom Software Build</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="projectDetails">Project Details</label>
+            <textarea id="projectDetails" style="height: 100px; resize: none;" placeholder="Briefly describe what you want us to build for you..." required></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">
+            💬 Send Inquiry via WhatsApp
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast">Successfully completed!</div>
+  </div>
+
+  <!-- Scripts -->
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
