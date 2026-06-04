@@ -2,11 +2,12 @@
 let rawReviews = [];
 let businessInfo = {};
 let filteredReviews = [];
-let activeTab = 'all'; // 'all', 'positive', 'moderate', 'negative'
+let activeTab = 'all'; // 'all', 'violations', 'negative', 'moderate', 'positive'
 let searchQuery = '';
 let activeKeywords = []; // Array of active tag keywords
 let translationCache = {}; // Cache of { reviewId: translatedText }
-let addressedReviews = new Set(); // Store reviewerName + publishAt + stars to identify uniquely if reviewId is missing
+let addressedReviews = new Set(); // Store reviewerName + publishAt + stars to track done
+let reportedReviews = new Set(); // Store reported reviews keys
 let translationQueue = [];
 let isTranslating = false;
 let processedCount = 0;
@@ -19,12 +20,20 @@ const loadSampleBtn = document.getElementById('loadSampleBtn');
 
 const avgRatingScore = document.getElementById('avgRatingScore');
 const avgRatingStars = document.getElementById('avgRatingStars');
-const posBar = document.getElementById('posBar');
-const modBar = document.getElementById('modBar');
+const flagBar = document.getElementById('flagBar');
 const negBar = document.getElementById('negBar');
-const posCountVal = document.getElementById('posCountVal');
-const modCountVal = document.getElementById('modCountVal');
+const modBar = document.getElementById('modBar');
+const posBar = document.getElementById('posBar');
+
+const flagCountVal = document.getElementById('flagCountVal');
 const negCountVal = document.getElementById('negCountVal');
+const modCountVal = document.getElementById('modCountVal');
+const posCountVal = document.getElementById('posCountVal');
+
+const statSpamCount = document.getElementById('statSpamCount');
+const statConflictCount = document.getElementById('statConflictCount');
+const statHarassCount = document.getElementById('statHarassCount');
+const statDupCount = document.getElementById('statDupCount');
 
 const translationProgressCard = document.getElementById('translationProgressCard');
 const transProgressLabel = document.getElementById('transProgressLabel');
@@ -40,9 +49,10 @@ const bizEmail = document.getElementById('bizEmail');
 const bizAddress = document.getElementById('bizAddress');
 
 const tabCountAll = document.getElementById('tabCountAll');
-const tabCountPos = document.getElementById('tabCountPos');
-const tabCountMod = document.getElementById('tabCountMod');
+const tabCountViolations = document.getElementById('tabCountViolations');
 const tabCountNeg = document.getElementById('tabCountNeg');
+const tabCountMod = document.getElementById('tabCountMod');
+const tabCountPos = document.getElementById('tabCountPos');
 const tabBtns = document.querySelectorAll('.tab-btn');
 
 const copyClipboardBtn = document.getElementById('copyClipboardBtn');
@@ -56,81 +66,80 @@ const reviewsList = document.getElementById('reviewsList');
 const filteredReviewsCount = document.getElementById('filteredReviewsCount');
 const feedFilterSummary = document.getElementById('feedFilterSummary');
 
+const toggleSidebarBtn = document.getElementById('toggleSidebarBtn');
+const appMain = document.getElementById('appMain');
 const toast = document.getElementById('toast');
 
-// Realistic Google Reviews Sample Data in multiple languages
-const sampleReviewsJson = {
+// Custom Build Modal
+const contactModal = document.getElementById('contactModal');
+const openContactModalBtn = document.getElementById('openContactModalBtn');
+const closeModalBtn = document.getElementById('closeModalBtn');
+const contactForm = document.getElementById('contactForm');
+
+// Specialized Google Content Policy violation sample data
+const policyViolationSample = {
   "businessInfo": {
-    "title": "Le Petit Bistro & Café",
-    "website": "https://lepetitbistrodc.com",
-    "phone": "+1 202-555-9876",
-    "address": "1789 Connecticut Ave NW, Washington, DC",
-    "email": "contact@lepetitbistrodc.com",
-    "rating": 3.8
+    "title": "Delizia Pizzeria & Grill",
+    "website": "https://deliziapizzeriadc.com",
+    "phone": "+1 202-555-4321",
+    "address": "1200 19th St NW, Washington, DC",
+    "email": "owner@deliziapizzeriadc.com",
+    "rating": 3.4
   },
   "reviews": [
     {
-      "reviewId": "rev_01",
-      "reviewerName": "Jean-Pierre Dupont",
-      "stars": 2,
-      "text": "Le service était extrêmement lent. Nous avons attendu plus de 45 minutes pour nos plats, et la serveuse semblait impolie. La nourriture était correcte mais trop chère pour ce que c'est.",
-      "publishAt": "3 days ago",
-      "reviewLanguage": "fr",
+      "reviewId": "pol_01",
+      "reviewerName": "Andrés Silva",
+      "stars": 1,
+      "text": "Un robo total. Vayan mejor a Pizzería Romana que está a solo dos cuadras. Tienen mejores ingredientes, es más barato y la masa sí es fresca. El empleado de aquí fue un maleducado.",
+      "publishAt": "Just now",
+      "reviewLanguage": "es",
       "reviewUrl": "https://maps.google.com/review/1"
     },
     {
-      "reviewId": "rev_02",
-      "reviewerName": "Sarah Jenkins",
+      "reviewId": "pol_02",
+      "reviewerName": "Best Crypto Services",
       "stars": 5,
-      "text": "Absolutely loved this place! The croissants are fresh, warm, and flaky. Excellent coffee and the staff is very warm and welcoming. Will definitely return!",
-      "publishAt": "1 week ago",
+      "text": "Amazing pizza, but if you want to make $5000 weekly from your home contact our manager on WhatsApp at +1 917 555 0199 or visit cryptocurrencyrewards.org! Fast payouts guaranteed!",
+      "publishAt": "2 hours ago",
       "reviewLanguage": "en",
       "reviewUrl": "https://maps.google.com/review/2"
     },
     {
-      "reviewId": "rev_03",
-      "reviewerName": "Carlos Mendoza",
+      "reviewId": "pol_03",
+      "reviewerName": "Mark Thompson",
       "stars": 1,
-      "text": "Pésima experiencia. El gerente fue muy grosero cuando le dijimos que el pollo estaba crudo. Se negó a cambiarnos el plato. Sucio y mala higiene en los baños. Evítenlo.",
-      "publishAt": "2 weeks ago",
-      "reviewLanguage": "es",
+      "text": "The manager Steve is a total scammer and a liar. He cheated us on the bill. Steve shouldn't be working in customer service, he's a thief who steals from customers. Fire him!",
+      "publishAt": "1 day ago",
+      "reviewLanguage": "en",
       "reviewUrl": "https://maps.google.com/review/3"
     },
     {
-      "reviewId": "rev_04",
-      "reviewerName": "Ahmed Al-Mansoor",
-      "stars": 3,
-      "text": "المكان جميل والقهوة ممتازة، ولكن الخدمة بطيئة جداً والأسعار مرتفعة بشكل مبالغ فيه. الموظفون يحتاجون إلى تدريب أفضل.",
-      "publishAt": "3 weeks ago",
-      "reviewLanguage": "ar",
+      "reviewId": "pol_04",
+      "reviewerName": "Luc Dubois",
+      "stars": 2,
+      "text": "Le service était extrêmement lent. Nous avons attendu plus d'une heure. Nourriture froide.",
+      "publishAt": "3 days ago",
+      "reviewLanguage": "fr",
       "reviewUrl": "https://maps.google.com/review/4"
     },
     {
-      "reviewId": "rev_05",
-      "reviewerName": "Yuki Tanaka",
-      "stars": 2,
-      "text": "店内の雰囲気は良かったですが、注文した料理の提供が遅すぎました。また、お会計の時に二重請求されそうになりました。確認してよかったです。",
-      "publishAt": "1 month ago",
-      "reviewLanguage": "ja",
+      "reviewId": "pol_05",
+      "reviewerName": "Anonymous Spammer",
+      "stars": 5,
+      "text": "Amazing pizza, but if you want to make $5000 weekly from your home contact our manager on WhatsApp at +1 917 555 0199 or visit cryptocurrencyrewards.org! Fast payouts guaranteed!",
+      "publishAt": "4 days ago",
+      "reviewLanguage": "en",
       "reviewUrl": "https://maps.google.com/review/5"
     },
     {
-      "reviewId": "rev_06",
-      "reviewerName": "Thomas Müller",
+      "reviewId": "pol_06",
+      "reviewerName": "Sarah Connor",
       "stars": 4,
-      "text": "Gutes Essen und schönes Ambiente. Das Personal war freundlich, aber es war sehr voll, weshalb wir eine Weile warten mussten. Trotzdem empfehlenswert.",
-      "publishAt": "1 month ago",
-      "reviewLanguage": "de",
-      "reviewUrl": "https://maps.google.com/review/6"
-    },
-    {
-      "reviewId": "rev_07",
-      "reviewerName": "Jessica Taylor",
-      "stars": 5,
-      "text": "Great spot for brunch! Had the eggs benedict and they were cooked to perfection. Highly recommend sitting outside on the patio.",
-      "publishAt": "2 months ago",
+      "text": "Pretty decent pizza and local craft beers. The crust was thin and crispy. A bit crowded on Friday nights but worth the wait.",
+      "publishAt": "1 week ago",
       "reviewLanguage": "en",
-      "reviewUrl": "https://maps.google.com/review/7"
+      "reviewUrl": "https://maps.google.com/review/6"
     }
   ]
 };
@@ -156,13 +165,18 @@ function updateStatus(text, type = 'green') {
   }
 }
 
-// Generate unique key for a review card to identify addressed state
+// Generate unique key for a review card to identify state
 function getReviewKey(review) {
   if (review.reviewId) return review.reviewId;
   return `${review.reviewerName}_${review.publishAt}_${review.stars}`;
 }
 
-// Parse Scraped JSON
+// Sidebar toggle trigger
+toggleSidebarBtn.addEventListener('click', () => {
+  appMain.classList.toggle('collapsed-sidebar');
+});
+
+// JSON Parser with normalization
 function processData(silent = false) {
   const inputVal = jsonInput.value.trim();
   if (!inputVal) {
@@ -174,11 +188,10 @@ function processData(silent = false) {
   try {
     const parsed = JSON.parse(inputVal);
     
-    // Normalization logic for different structures
     let extractedReviews = [];
     let extractedBiz = {};
 
-    // Structure 1: Root is object with businessInfo and reviews arrays (like our sample data)
+    // Standard nested business reviews structures
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       if (Array.isArray(parsed.reviews)) {
         extractedReviews = parsed.reviews;
@@ -187,11 +200,9 @@ function processData(silent = false) {
         extractedReviews = parsed.detailedReviews;
         extractedBiz = parsed;
       } else if (parsed.reviewerName || parsed.stars || parsed.text) {
-        // Single review object
         extractedReviews = [parsed];
       } else {
-        // General place object where reviews might be nested in other fields
-        // Try finding arrays
+        // Look for any arrays of objects containing reviews
         for (const key in parsed) {
           if (Array.isArray(parsed[key]) && parsed[key].length > 0 && (parsed[key][0].reviewerName || parsed[key][0].text)) {
             extractedReviews = parsed[key];
@@ -200,15 +211,13 @@ function processData(silent = false) {
           }
         }
         if (extractedReviews.length === 0) {
-          // Just treat parsed object keys as business metadata
           extractedBiz = parsed;
         }
       }
     }
-    // Structure 2: Root is array
+    // Root is array
     else if (Array.isArray(parsed)) {
       if (parsed.length > 0) {
-        // Check if it's an array of businesses, where the first business has reviews
         if (Array.isArray(parsed[0].reviews)) {
           extractedReviews = parsed[0].reviews;
           extractedBiz = parsed[0];
@@ -216,9 +225,7 @@ function processData(silent = false) {
           extractedReviews = parsed[0].detailedReviews;
           extractedBiz = parsed[0];
         } else if (parsed[0].reviewerName || parsed[0].stars || parsed[0].text) {
-          // Flat array of reviews
           extractedReviews = parsed;
-          // Extract business details if present on reviews themselves
           extractedBiz = {
             title: parsed[0].placeTitle || parsed[0].placeName || parsed[0].businessName || 'Google Business Listing',
             website: parsed[0].placeWebsite || parsed[0].businessWebsite || '',
@@ -227,7 +234,6 @@ function processData(silent = false) {
             rating: parsed[0].placeRating || parsed[0].businessRating || ''
           };
         } else {
-          // Multiple business listings, try searching for reviews in first
           for (let i = 0; i < parsed.length; i++) {
             if (Array.isArray(parsed[i].reviews)) {
               extractedReviews = parsed[i].reviews;
@@ -244,9 +250,7 @@ function processData(silent = false) {
       return;
     }
 
-    // Assign to state
     rawReviews = extractedReviews.map((rev, index) => {
-      // Normalize review object structure
       return {
         reviewId: rev.reviewId || rev.id || `rev_${index}_${Date.now()}`,
         reviewerName: rev.reviewerName || rev.name || rev.authorName || 'Anonymous',
@@ -259,7 +263,6 @@ function processData(silent = false) {
       };
     });
 
-    // Normalize Business Info
     businessInfo = {
       title: extractedBiz.title || extractedBiz.name || extractedBiz.businessName || 'Business Listing',
       website: extractedBiz.website || extractedBiz.websiteUrl || extractedBiz.placeWebsite || '',
@@ -269,20 +272,19 @@ function processData(silent = false) {
       rating: Number(extractedBiz.rating || extractedBiz.stars || extractedBiz.score || 0)
     };
 
-    // Auto-detect email from other fields if missing
     if (!businessInfo.email && extractedBiz.contactInfo && typeof extractedBiz.contactInfo === 'object') {
       businessInfo.email = extractedBiz.contactInfo.email || (extractedBiz.contactInfo.emails && extractedBiz.contactInfo.emails[0]);
     }
 
-    // Refresh UI Components
+    // Refresh UI
     renderBusinessInfo();
-    calculateStats();
-    updateTabCounts();
     
-    // Trigger Auto-translation queue
+    // Stagger translation trigger
     queueTranslations();
 
-    // Re-filter and render
+    // Re-audit policy violations and stats
+    calculateStats();
+    updateTabCounts();
     filterAndRender();
 
     // Enable Buttons
@@ -311,25 +313,34 @@ function resetState() {
   filteredReviews = [];
   translationCache = {};
   addressedReviews.clear();
+  reportedReviews.clear();
   translationQueue = [];
   isTranslating = false;
   processedCount = 0;
   totalToTranslate = 0;
   
-  // Reset text inputs & buttons
   avgRatingScore.textContent = '-';
   avgRatingStars.textContent = '⭐⭐⭐⭐⭐';
-  posBar.style.width = '0%';
-  modBar.style.width = '0%';
+  flagBar.style.width = '0%';
   negBar.style.width = '0%';
-  posCountVal.textContent = '0';
-  modCountVal.textContent = '0';
+  modBar.style.width = '0%';
+  posBar.style.width = '0%';
+  
+  flagCountVal.textContent = '0';
   negCountVal.textContent = '0';
+  modCountVal.textContent = '0';
+  posCountVal.textContent = '0';
+
+  statSpamCount.textContent = '0';
+  statConflictCount.textContent = '0';
+  statHarassCount.textContent = '0';
+  statDupCount.textContent = '0';
   
   tabCountAll.textContent = '0';
-  tabCountPos.textContent = '0';
-  tabCountMod.textContent = '0';
+  tabCountViolations.textContent = '0';
   tabCountNeg.textContent = '0';
+  tabCountMod.textContent = '0';
+  tabCountPos.textContent = '0';
   
   filteredReviewsCount.textContent = '0';
   feedFilterSummary.textContent = '';
@@ -343,11 +354,11 @@ function resetState() {
 
   reviewsList.innerHTML = `
     <div class="empty-state">
-      <div class="empty-icon">📂</div>
-      <div class="empty-text">No reviews loaded yet. Paste Google Maps JSON on the left to start analyzing.</div>
+      <div class="empty-icon">🛡️</div>
+      <div class="empty-text">No reviews loaded. Paste Google Maps Reviews JSON on the left to begin your audit.</div>
     </div>
   `;
-  updateStatus('Ready to analyze');
+  updateStatus('Ready to moderate');
 }
 
 // Render Business Information Profile Card
@@ -399,56 +410,6 @@ function renderBusinessInfo() {
   }
 }
 
-// Calculate Review Statistics
-function calculateStats() {
-  if (rawReviews.length === 0) return;
-
-  const total = rawReviews.length;
-  let sum = 0;
-  let pos = 0;
-  let mod = 0;
-  let neg = 0;
-
-  rawReviews.forEach(rev => {
-    sum += rev.stars;
-    if (rev.stars >= 4) pos++;
-    else if (rev.stars === 3) mod++;
-    else neg++;
-  });
-
-  const avg = (sum / total).toFixed(1);
-  avgRatingScore.textContent = avg;
-  
-  // Render golden stars representation
-  let starsHtml = '';
-  const roundedAvg = Math.round(avg);
-  for (let i = 1; i <= 5; i++) {
-    starsHtml += i <= roundedAvg ? '⭐' : '☆';
-  }
-  avgRatingStars.textContent = starsHtml;
-
-  // Progress bars percentages
-  const posPct = Math.round((pos / total) * 100);
-  const modPct = Math.round((mod / total) * 100);
-  const negPct = Math.round((neg / total) * 100);
-
-  posBar.style.width = `${posPct}%`;
-  modBar.style.width = `${modPct}%`;
-  negBar.style.width = `${negPct}%`;
-
-  posCountVal.textContent = `${pos} (${posPct}%)`;
-  modCountVal.textContent = `${mod} (${modPct}%)`;
-  negCountVal.textContent = `${neg} (${negPct}%)`;
-}
-
-// Tab Count updates
-function updateTabCounts() {
-  tabCountAll.textContent = rawReviews.length;
-  tabCountPos.textContent = rawReviews.filter(r => r.stars >= 4).length;
-  tabCountMod.textContent = rawReviews.filter(r => r.stars === 3).length;
-  tabCountNeg.textContent = rawReviews.filter(r => r.stars <= 2).length;
-}
-
 // Heuristic to detect if a review is likely not English
 function isProbablyNonEnglish(review) {
   const lang = review.reviewLanguage || '';
@@ -459,24 +420,146 @@ function isProbablyNonEnglish(review) {
   const text = review.text || '';
   if (!text) return false;
 
-  // Quick ASCII test: If contains characters outside standard ASCII range (Latin-1 Supplement, scripts)
-  // Or check specific accented letters and scripts
   const nonEnglishRegex = /[^\x00-\x7F]/;
   const matchNonEnglishChars = nonEnglishRegex.test(text);
   
-  // Simple check for extremely common foreign words if pure ASCII is used (e.g. French, Spanish, German, Tagalog)
   const commonForeignWords = /\b(el|la|los|muy|con|nous|vous|est|très|pour|avec|ist|und|nicht|sehr|mit|und|ng|mga|sa|ang)\b/i;
   
   return matchNonEnglishChars || commonForeignWords.test(text);
 }
 
-// Queue reviews for Translation
-function queueTranslations() {
-  // Reset Queue
-  translationQueue = [];
+// Perform automated audit of Google Content Policy violations
+function auditPolicyViolations(rev) {
+  const violations = [];
+  const text = (rev.text || '').toLowerCase();
   
+  const key = getReviewKey(rev);
+  const translation = (translationCache[key] || '').toLowerCase();
+  
+  const combinedText = `${text} ${translation}`;
+
+  // Rule 1: Spam / Advertising (URLs, emails, WhatsApp contact, crypto, cashout claims)
+  const hasUrl = /https?:\/\/[^\s]+|www\.[^\s]+|\.[a-z]{2,3}\b/gi.test(combinedText);
+  const hasPhoneWhatsApp = /(\+?\d{1,3}[\s-]?)?\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{4}|\bwhatsapp\b/gi.test(combinedText);
+  const spamKeywords = /\b(crypto|income|investment|earn|profit|weekly|payout|contact our manager|visit our site|discount code|promo|telegram|join my)\b/gi.test(combinedText);
+  
+  if (hasUrl || hasPhoneWhatsApp || spamKeywords) {
+    violations.push('Spam & Advertising');
+  }
+
+  // Rule 2: Conflict of Interest / Competitors (Mentioning other specific places, redirection)
+  // Check for phrases directing users elsewhere or employee/management grievances
+  const competitorKeywords = /\b(go to|better at|instead|other place|go somewhere else|competitor|competidora|vayan a|vayan mejor a)\b/gi.test(combinedText);
+  const conflictKeywords = /\b(manager|employee|boss|owner|staff member|fired|hired|working in|chief)\b/gi.test(combinedText);
+  
+  // If a 1-2 star review has competitor redirects or employee gripes, flag it
+  if (rev.stars <= 2 && (competitorKeywords || conflictKeywords)) {
+    violations.push('Conflict of Interest / Competitor Grievance');
+  }
+
+  // Rule 3: Harassment / Personal Targeting (Name-calling, aggressive accusation of crimes)
+  const severeHarassment = /\b(scammer|liar|thief|steals|cheat|robber|bastard|idiot|unprofessional|grosero|maleducado|estafador|mentiroso|ladrón)\b/gi.test(combinedText);
+  // Pattern check: Capitalized name words in low rating reviews might target individual people
+  const matchesNames = /\b(steve|pedro|john|maria|sarah|karen|alex|manager named)\b/gi.test(combinedText);
+  
+  if (rev.stars <= 2 && (severeHarassment || matchesNames)) {
+    violations.push('Harassment & Personal Attacks');
+  }
+
+  // Rule 4: Duplicate Review content (Spam bots repeating text)
+  // Checked globally against other loaded reviews
+  const isDuplicate = rawReviews.some(r => r.reviewId !== rev.reviewId && r.text.trim() === rev.text.trim() && r.text.trim() !== '');
+  if (isDuplicate) {
+    violations.push('Duplicate Review Spam');
+  }
+
+  return violations;
+}
+
+// Calculate Statistics and Audit Totals
+function calculateStats() {
+  if (rawReviews.length === 0) return;
+
+  const total = rawReviews.length;
+  let sum = 0;
+  let pos = 0;
+  let mod = 0;
+  let neg = 0;
+  let flags = 0;
+  
+  let spamCount = 0;
+  let conflictCount = 0;
+  let harassCount = 0;
+  let dupCount = 0;
+
   rawReviews.forEach(rev => {
-    // Check cache first
+    sum += rev.stars;
+    if (rev.stars >= 4) pos++;
+    else if (rev.stars === 3) mod++;
+    else neg++;
+
+    // Policy Audit
+    const violations = auditPolicyViolations(rev);
+    if (violations.length > 0) {
+      flags++;
+      violations.forEach(v => {
+        if (v.includes('Spam')) spamCount++;
+        if (v.includes('Conflict')) conflictCount++;
+        if (v.includes('Harassment')) harassCount++;
+        if (v.includes('Duplicate')) dupCount++;
+      });
+    }
+  });
+
+  const avg = (sum / total).toFixed(1);
+  avgRatingScore.textContent = avg;
+  
+  let starsHtml = '';
+  const roundedAvg = Math.round(avg);
+  for (let i = 1; i <= 5; i++) {
+    starsHtml += i <= roundedAvg ? '⭐' : '☆';
+  }
+  avgRatingStars.textContent = starsHtml;
+
+  // Render bars
+  const posPct = Math.round((pos / total) * 100);
+  const modPct = Math.round((mod / total) * 100);
+  const negPct = Math.round((neg / total) * 100);
+  const flagPct = Math.round((flags / total) * 100);
+
+  posBar.style.width = `${posPct}%`;
+  modBar.style.width = `${modPct}%`;
+  negBar.style.width = `${negPct}%`;
+  flagBar.style.width = `${flagPct}%`;
+
+  posCountVal.textContent = `${pos} (${posPct}%)`;
+  modCountVal.textContent = `${mod} (${modPct}%)`;
+  negCountVal.textContent = `${neg} (${negPct}%)`;
+  flagCountVal.textContent = `${flags} (${flagPct}%)`;
+
+  // Violation Audit Totals
+  statSpamCount.textContent = spamCount;
+  statConflictCount.textContent = conflictCount;
+  statHarassCount.textContent = harassCount;
+  statDupCount.textContent = dupCount;
+}
+
+// Update Tab Counts
+function updateTabCounts() {
+  tabCountAll.textContent = rawReviews.length;
+  tabCountPos.textContent = rawReviews.filter(r => r.stars >= 4).length;
+  tabCountMod.textContent = rawReviews.filter(r => r.stars === 3).length;
+  tabCountNeg.textContent = rawReviews.filter(r => r.stars <= 2).length;
+  
+  // Calculate Violations count
+  const violationReviews = rawReviews.filter(rev => auditPolicyViolations(rev).length > 0);
+  tabCountViolations.textContent = violationReviews.length;
+}
+
+// Queue translations
+function queueTranslations() {
+  translationQueue = [];
+  rawReviews.forEach(rev => {
     const key = getReviewKey(rev);
     if (translationCache[key]) return;
 
@@ -504,13 +587,17 @@ function queueTranslations() {
   }
 }
 
-// Process Translation Queue with Rate Limiting (600ms delay to avoid rate limit bans)
+// Staggered translate queue runner
 async function processTranslationQueue() {
   if (translationQueue.length === 0) {
     isTranslating = false;
     translationProgressCard.style.display = 'none';
     showToast('Auto-translation of all foreign reviews completed!');
     updateStatus('All reviews analyzed');
+    
+    // Recalculate stats and audit flags (since translation text is now loaded and can trigger filters)
+    calculateStats();
+    updateTabCounts();
     filterAndRender();
     return;
   }
@@ -520,17 +607,13 @@ async function processTranslationQueue() {
   const key = getReviewKey(review);
   
   try {
-    // API Call to MyMemory API (Free, CORS-enabled)
     const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(review.text)}&langpair=auto|en`;
     const response = await fetch(url);
     const data = await response.json();
     
     if (data && data.responseData && data.responseData.translatedText) {
       let translated = data.responseData.translatedText;
-      
-      // If the API failed to detect language and just returned the original, check if it's identical
       if (translated.toLowerCase() === review.text.toLowerCase()) {
-        // Check if there is an alternate translation in the matches array
         if (data.matches && data.matches.length > 1) {
           const alternate = data.matches.find(m => m.translation.toLowerCase() !== review.text.toLowerCase());
           if (alternate) {
@@ -538,15 +621,13 @@ async function processTranslationQueue() {
           }
         }
       }
-      
       translationCache[key] = translated;
     } else {
-      translationCache[key] = '[Translation Error: Empty payload]';
+      translationCache[key] = '[Translation Error]';
     }
   } catch (err) {
-    console.error('Translation failed for review:', review, err);
-    // Silent fail, store error so it doesn't loop infinitely, allow manual translate
-    translationCache[key] = `[Translation failed. Network connection error]`;
+    console.error('Translation failed:', err);
+    translationCache[key] = `[Translation failed]`;
   }
 
   processedCount++;
@@ -554,18 +635,16 @@ async function processTranslationQueue() {
   transProgressBar.style.width = `${progressPct}%`;
   transProgressLabel.textContent = `Translated ${processedCount} of ${totalToTranslate} foreign reviews...`;
   
-  // Real-time render update so user sees translation pop up immediately!
+  // Real-time UI refresh
+  calculateStats();
+  updateTabCounts();
   filterAndRender();
   
-  // 600ms Delay rate limiter
   setTimeout(processTranslationQueue, 600);
 }
 
-// Translate an individual review manually if it failed or was skipped
+// Manual translation trigger
 async function translateManual(reviewId, button) {
-  const card = document.getElementById(`card-${reviewId}`);
-  if (!card) return;
-
   const rev = rawReviews.find(r => r.reviewId === reviewId);
   if (!rev) return;
 
@@ -587,65 +666,109 @@ async function translateManual(reviewId, button) {
       showToast('Could not fetch translation.', true);
     }
   } catch (err) {
-    translationCache[key] = '[Network connection error]';
+    translationCache[key] = '[Network error]';
     showToast('Failed to connect to translation server.', true);
   }
 
   button.disabled = false;
   button.textContent = 'Translate 🌐';
+  
+  calculateStats();
+  updateTabCounts();
   filterAndRender();
 }
 
-// Apply Filter and Render Review Feed
+// Appeal text template generator for Google Maps Business appeal
+function generateAppealTemplate(rev, violations) {
+  let reasonsList = violations.map(v => `- ${v}`).join('\n');
+  return `Google Maps Policy Violation Report
+--------------------------------------------------
+To: Google Maps Support / Review Moderation Team
+Subject: Flag Removal Request - Policy Violating Review
+
+I am writing to formally request the audit and removal of a review that violates Google's Prohibited and Restricted Content policies.
+
+[REVIEW DETAILS]
+- Reviewer: ${rev.reviewerName}
+- Rating:   ${rev.stars} Star(s)
+- Date:     ${rev.publishAt}
+- Link:     ${rev.reviewUrl || 'Link not supplied'}
+
+[VIOLATION IDENTIFIED]
+The content of this review infringes upon the following Google Content Guidelines:
+${reasonsList}
+
+[EVIDENCE / CONTEXT]
+- Original Text:
+"${rev.text}"
+${translationCache[getReviewKey(rev)] ? `\n- English Translation (Auto):\n"${translationCache[getReviewKey(rev)]}"` : ''}
+
+[APPEAL RATIONALE]
+${violations.map(v => {
+  if (v.includes('Spam')) {
+    return `* Spam Policy Violation: The review includes promotional content, contact phone numbers/URLs, or advertising text which is strictly forbidden under Google's guidelines.`;
+  } else if (v.includes('Conflict')) {
+    return `* Conflict of Interest Policy Violation: The review explicitly steers customers toward competitors ("competitor redirects") or describes employer-employee grievances, which violate Google's guidelines prohibiting competitor reviews or disgruntled employee complaints.`;
+  } else if (v.includes('Harassment')) {
+    return `* Harassment Policy Violation: The review targets specific staff members by name ("personal targeting") and utilizes abusive name-calling ("liar", "scammer", "thief") to defame the staff, violating guidelines regarding harassment, bullying, and personal attacks.`;
+  } else if (v.includes('Duplicate')) {
+    return `* Duplicate content Violation: The review text is identical to another review in this listing, suggesting automated/bot-generated spam behavior.`;
+  }
+  return '';
+}).filter(t => t !== '').join('\n\n')}
+
+Please audit this listing and remove the review to keep Google Maps business ratings fair and secure.
+
+Thank you.`;
+}
+
+// Filter reviews and render list
 function filterAndRender() {
   let reviews = [...rawReviews];
 
-  // 1. Sentiment Tab Filter
+  // 1. Tab filtering
   if (activeTab === 'positive') {
     reviews = reviews.filter(r => r.stars >= 4);
   } else if (activeTab === 'moderate') {
     reviews = reviews.filter(r => r.stars === 3);
   } else if (activeTab === 'negative') {
     reviews = reviews.filter(r => r.stars <= 2);
+  } else if (activeTab === 'violations') {
+    reviews = reviews.filter(r => auditPolicyViolations(r).length > 0);
   }
 
-  // 2. Keyword Filter Tags (OR logic across active tags)
+  // 2. Keyword Filter Pills
   if (activeKeywords.length > 0) {
     reviews = reviews.filter(rev => {
-      const reviewTextLower = rev.text.toLowerCase();
-      const key = getReviewKey(rev);
-      const translatedTextLower = (translationCache[key] || '').toLowerCase();
+      const textLower = rev.text.toLowerCase();
+      const translationLower = (translationCache[getReviewKey(rev)] || '').toLowerCase();
       
-      // Check if text or translation contains ANY of the active keywords
-      return activeKeywords.some(keyword => {
-        return reviewTextLower.includes(keyword) || translatedTextLower.includes(keyword);
+      return activeKeywords.some(kw => {
+        return textLower.includes(kw) || translationLower.includes(kw);
       });
     });
   }
 
-  // 3. Custom Search Query Filter
+  // 3. Custom search query
   if (searchQuery) {
-    const query = searchQuery.toLowerCase();
+    const q = searchQuery.toLowerCase();
     reviews = reviews.filter(rev => {
-      const textMatch = rev.text.toLowerCase().includes(query);
-      const reviewerMatch = rev.reviewerName.toLowerCase().includes(query);
-      const key = getReviewKey(rev);
-      const translationMatch = (translationCache[key] || '').toLowerCase().includes(query);
-      
-      return textMatch || reviewerMatch || translationMatch;
+      const matchText = rev.text.toLowerCase().includes(q);
+      const matchName = rev.reviewerName.toLowerCase().includes(q);
+      const matchTrans = (translationCache[getReviewKey(rev)] || '').toLowerCase().includes(q);
+      return matchText || matchName || matchTrans;
     });
   }
 
   filteredReviews = reviews;
   filteredReviewsCount.textContent = filteredReviews.length;
 
-  // Build filter description text
   let summaryText = [];
   if (activeTab !== 'all') {
-    summaryText.push(`Rating: ${activeTab.toUpperCase()}`);
+    summaryText.push(`Filter: ${activeTab.toUpperCase()}`);
   }
   if (activeKeywords.length > 0) {
-    summaryText.push(`Quick Tags Active`);
+    summaryText.push(`Complaint Tags Active`);
   }
   if (searchQuery) {
     summaryText.push(`Search: "${searchQuery}"`);
@@ -655,7 +778,7 @@ function filterAndRender() {
   renderReviewsFeed();
 }
 
-// Render Reviews List
+// Render dynamic audit feed cards
 function renderReviewsFeed() {
   reviewsList.innerHTML = '';
 
@@ -663,7 +786,7 @@ function renderReviewsFeed() {
     reviewsList.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">🔍</div>
-        <div class="empty-text">No reviews match the current filters or search terms.</div>
+        <div class="empty-text">No reviews match your filter parameters.</div>
       </div>
     `;
     return;
@@ -672,10 +795,14 @@ function renderReviewsFeed() {
   filteredReviews.forEach(rev => {
     const key = getReviewKey(rev);
     const isAddressed = addressedReviews.has(key);
+    const isReported = reportedReviews.has(key);
     const isForeign = isProbablyNonEnglish(rev);
     const translation = translationCache[key];
     
-    // Determine Sentiment
+    // Policy violations check
+    const violations = auditPolicyViolations(rev);
+    
+    // Sentiment
     let sentimentClass = 'moderate';
     let sentimentText = 'Moderate';
     if (rev.stars >= 4) {
@@ -686,37 +813,58 @@ function renderReviewsFeed() {
       sentimentText = 'Negative';
     }
 
-    // Stars render
     let starString = '★'.repeat(rev.stars) + '☆'.repeat(5 - rev.stars);
-
-    // Initial avatar letters
     const initials = rev.reviewerName ? rev.reviewerName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : '?';
 
-    // Review Card Element
-    const card = document.createElement('div');
-    card.className = `review-card ${isAddressed ? 'addressed' : ''}`;
-    card.id = `card-${rev.reviewId}`;
+    // Render Policy Badges inside card
+    let badgesHtml = '';
+    if (violations.length > 0) {
+      badgesHtml = `
+        <div class="card-policy-badges">
+          ${violations.map(v => `<span class="policy-violation-badge">🚩 ${v.toUpperCase()}</span>`).join('')}
+        </div>
+      `;
+    }
 
-    let translationBlockHtml = '';
+    // Render original vs translated text columns (Side-by-side)
+    let bodyHtml = '';
     if (isForeign) {
       if (translation) {
-        // Show side-by-side or stacked translated text
-        translationBlockHtml = `
-          <div class="translated-block">
-            <span class="translation-tag">🌐 Translated to English (Auto)</span>
-            <div class="translation-text">${escapeHtml(translation)}</div>
+        bodyHtml = `
+          <div class="review-text-columns">
+            <div class="column-original">
+              <span class="column-header">Original Review (${rev.reviewLanguage.toUpperCase() || 'Auto'})</span>
+              <span class="review-text" style="font-style: italic; color: var(--text-secondary);">${escapeHtml(rev.text)}</span>
+            </div>
+            <div class="column-translated">
+              <span class="column-header">English Translation (Auto)</span>
+              <span class="review-text">${escapeHtml(translation)}</span>
+            </div>
           </div>
         `;
       } else {
-        // Translation is processing or has failed
-        translationBlockHtml = `
-          <div class="translated-block" style="background-color: var(--bg-tertiary); border-color: var(--border-color)">
-            <span class="translation-tag" style="color: var(--text-tertiary)">🌐 Translation Pending...</span>
-            <div style="font-size: 11px; color: var(--text-secondary)">We are translating this review automatically.</div>
+        bodyHtml = `
+          <div class="review-text-columns">
+            <div class="column-original">
+              <span class="column-header">Original Review</span>
+              <span class="review-text">${escapeHtml(rev.text)}</span>
+            </div>
+            <div class="column-translated">
+              <span class="column-header" style="color: var(--text-tertiary)">Translating... 🌐</span>
+              <span class="review-text" style="color: var(--text-tertiary)">Retrieving English translation...</span>
+            </div>
           </div>
         `;
       }
+    } else {
+      bodyHtml = `
+        <div class="review-text">${escapeHtml(rev.text)}</div>
+      `;
     }
+
+    const card = document.createElement('div');
+    card.className = `review-card ${isAddressed ? 'addressed' : ''} ${isReported ? 'reported' : ''}`;
+    card.id = `card-${rev.reviewId}`;
 
     card.innerHTML = `
       <div class="review-card-header">
@@ -733,26 +881,34 @@ function renderReviewsFeed() {
         </div>
       </div>
 
+      ${badgesHtml}
+      
       <div class="review-body">
-        <div class="review-text">${escapeHtml(rev.text)}</div>
-        ${translationBlockHtml}
+        ${bodyHtml}
       </div>
 
       <div class="review-card-actions">
-        <label class="action-checkbox-label">
-          <input type="checkbox" class="addressed-checkbox" ${isAddressed ? 'checked' : ''} data-key="${escapeHtml(key)}" />
-          Addressed / Handled
-        </label>
+        <div class="card-toggles">
+          <label class="action-checkbox-label">
+            <input type="checkbox" class="addressed-checkbox" ${isAddressed ? 'checked' : ''} data-key="${escapeHtml(key)}" />
+            Audit Complete
+          </label>
+          <label class="action-checkbox-label reported-label" style="color: var(--color-flag)">
+            <input type="checkbox" class="reported-checkbox" ${isReported ? 'checked' : ''} data-key="${escapeHtml(key)}" />
+            Reported to Google 🚩
+          </label>
+        </div>
         
         <div class="card-action-links">
-          <button class="card-action-link btn-copy-card-text" data-key="${escapeHtml(key)}">📋 Copy</button>
-          ${isForeign && !translation ? `<button class="card-action-link btn-translate-retry" data-id="${escapeHtml(rev.reviewId)}">Retry Trans 🌐</button>` : ''}
-          ${rev.reviewUrl ? `<a href="${escapeHtml(rev.reviewUrl)}" target="_blank" class="card-action-link original-link">View Review 🔗</a>` : ''}
+          <button class="card-action-link btn-copy-card-text" data-key="${escapeHtml(key)}">📋 Copy Details</button>
+          ${violations.length > 0 ? `<button class="card-action-link btn-appeal-copy" data-key="${escapeHtml(key)}">🚩 Copy Appeal Template</button>` : ''}
+          ${isForeign && !translation ? `<button class="card-action-link btn-translate-retry" data-id="${escapeHtml(rev.reviewId)}">Retry Translation 🌐</button>` : ''}
+          ${rev.reviewUrl ? `<a href="${escapeHtml(rev.reviewUrl)}" target="_blank" class="card-action-link original-link">Google Maps Link 🔗</a>` : ''}
         </div>
       </div>
     `;
 
-    // Event listener for addressed state checkbox
+    // Audit Complete Toggle
     const checkbox = card.querySelector('.addressed-checkbox');
     checkbox.addEventListener('change', (e) => {
       const keyVal = e.target.getAttribute('data-key');
@@ -763,25 +919,57 @@ function renderReviewsFeed() {
         addressedReviews.delete(keyVal);
         card.classList.remove('addressed');
       }
-      updateTabCounts(); // Update tabs if counts reflect unaddressed (optional, currently tab counts show raw numbers)
+      updateTabCounts();
     });
 
-    // Copy text event
+    // Reported Toggle
+    const reportedCheckbox = card.querySelector('.reported-checkbox');
+    reportedCheckbox.addEventListener('change', (e) => {
+      const keyVal = e.target.getAttribute('data-key');
+      if (e.target.checked) {
+        reportedReviews.add(keyVal);
+        card.classList.add('reported');
+        showToast('Marked as Reported to Google for removal!');
+      } else {
+        reportedReviews.delete(keyVal);
+        card.classList.remove('reported');
+      }
+      updateTabCounts();
+    });
+
+    // Copy details button
     const copyCardBtn = card.querySelector('.btn-copy-card-text');
     copyCardBtn.addEventListener('click', () => {
-      let copyText = `Review by ${rev.reviewerName} (${rev.stars} Stars, Date: ${rev.publishAt})\n\n`;
-      copyText += `Original Text: ${rev.text}\n`;
+      let copyText = `Google Review details for removal consideration:\n`;
+      copyText += `Reviewer Name: ${rev.reviewerName}\n`;
+      copyText += `Stars Rating:  ${rev.stars} Stars\n`;
+      copyText += `Date Posted:   ${rev.publishAt}\n`;
+      copyText += `Original Content: "${rev.text}"\n`;
       if (translationCache[key]) {
-        copyText += `Translated: ${translationCache[key]}\n`;
+        copyText += `Translation (English): "${translationCache[key]}"\n`;
+      }
+      if (violations.length > 0) {
+        copyText += `Detected Guideline Violations: ${violations.join(', ')}\n`;
       }
       if (rev.reviewUrl) {
-        copyText += `URL: ${rev.reviewUrl}`;
+        copyText += `Appeal Target URL: ${rev.reviewUrl}\n`;
       }
       
       navigator.clipboard.writeText(copyText)
-        .then(() => showToast('Review details copied to clipboard!'))
-        .catch(err => showToast('Failed to copy: ' + err, true));
+        .then(() => showToast('Review details copied!'))
+        .catch(err => showToast('Failed to copy details: ' + err, true));
     });
+
+    // Copy Google Appeal Template button
+    const appealBtn = card.querySelector('.btn-appeal-copy');
+    if (appealBtn) {
+      appealBtn.addEventListener('click', () => {
+        const appealText = generateAppealTemplate(rev, violations);
+        navigator.clipboard.writeText(appealText)
+          .then(() => showToast('Appeals template copied! Paste into Google Appeal Manager.'))
+          .catch(err => showToast('Failed to copy: ' + err, true));
+      });
+    }
 
     // Manual Retry translation event
     const retryBtn = card.querySelector('.btn-translate-retry');
@@ -806,23 +994,22 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-// Event Listeners for Import Panel
+// Input Panel Event Listeners
 clearBtn.addEventListener('click', () => {
   jsonInput.value = '';
   resetState();
 });
 
 loadSampleBtn.addEventListener('click', () => {
-  jsonInput.value = JSON.stringify(sampleReviewsJson, null, 2);
+  jsonInput.value = JSON.stringify(policyViolationSample, null, 2);
   processData(false);
 });
 
-// Auto-process as user types or pastes
 jsonInput.addEventListener('input', () => {
   processData(true);
 });
 
-// Tab Button listeners
+// Tab Buttons navigation
 tabBtns.forEach(btn => {
   btn.addEventListener('click', () => {
     tabBtns.forEach(b => b.classList.remove('active'));
@@ -832,14 +1019,13 @@ tabBtns.forEach(btn => {
   });
 });
 
-// Search input listener
+// Search input controller
 searchInput.addEventListener('input', (e) => {
   searchQuery = e.target.value.trim();
   clearSearchBtn.style.display = searchQuery ? 'block' : 'none';
   filterAndRender();
 });
 
-// Clear Search input
 clearSearchBtn.addEventListener('click', () => {
   searchInput.value = '';
   searchQuery = '';
@@ -847,19 +1033,16 @@ clearSearchBtn.addEventListener('click', () => {
   filterAndRender();
 });
 
-// Massive Keyword Filter Tag buttons listener
+// Filter category tag buttons
 tagBtns.forEach(btn => {
   btn.addEventListener('click', () => {
     const keywords = btn.getAttribute('data-keywords').split(',');
     
-    // Toggle active state
     if (btn.classList.contains('active')) {
       btn.classList.remove('active');
-      // Remove keywords of this tag from active list
       activeKeywords = activeKeywords.filter(k => !keywords.includes(k));
     } else {
       btn.classList.add('active');
-      // Add keywords to active list
       activeKeywords.push(...keywords);
     }
     
@@ -867,17 +1050,21 @@ tagBtns.forEach(btn => {
   });
 });
 
-// EXPORTER: Copy to Clipboard (Tab-separated)
+// EXPORTER: Copy table content (Tab-separated)
 copyClipboardBtn.addEventListener('click', () => {
   if (filteredReviews.length === 0) return;
 
-  const headers = ['Reviewer Name', 'Rating (Stars)', 'Publish Date', 'Original Review Text', 'Translated Text', 'Status', 'Review URL'];
+  const headers = ['Reviewer Name', 'Stars', 'Date', 'Original Content', 'Translated Content (English)', 'Policy Violations', 'Audit Status', 'Google Map URL'];
   const rows = [headers.join('\t')];
 
   filteredReviews.forEach(rev => {
     const key = getReviewKey(rev);
     const translation = translationCache[key] || '';
-    const status = addressedReviews.has(key) ? 'Addressed' : 'Open';
+    const violations = auditPolicyViolations(rev).join(', ') || 'None';
+    
+    let statusText = 'Open';
+    if (addressedReviews.has(key)) statusText = 'Audited';
+    if (reportedReviews.has(key)) statusText = 'Reported 🚩';
     
     rows.push([
       rev.reviewerName,
@@ -885,40 +1072,42 @@ copyClipboardBtn.addEventListener('click', () => {
       rev.publishAt,
       rev.text.replace(/\n/g, ' '),
       translation.replace(/\n/g, ' '),
-      status,
+      violations,
+      statusText,
       rev.reviewUrl
     ].join('\t'));
   });
 
-  const clipboardText = rows.join('\n');
-  navigator.clipboard.writeText(clipboardText)
-    .then(() => {
-      showToast('Data copied! Ready to paste into Google Sheets (Ctrl+V).');
-    })
-    .catch(err => {
-      showToast('Failed to copy: ' + err, true);
-    });
+  const text = rows.join('\n');
+  navigator.clipboard.writeText(text)
+    .then(() => showToast('Tab-separated spreadsheet values copied! Press Ctrl+V in Google Sheets.'))
+    .catch(err => showToast('Failed to copy: ' + err, true));
 });
 
 // EXPORTER: Download CSV File
 downloadCsvBtn.addEventListener('click', () => {
   if (filteredReviews.length === 0) return;
 
-  const headers = ['Reviewer Name', 'Rating (Stars)', 'Publish Date', 'Original Review Text', 'Translated Text (English)', 'Status', 'Review URL'];
+  const headers = ['Reviewer Name', 'Stars', 'Date', 'Original Content', 'Translated Content (English)', 'Policy Violations', 'Audit Status', 'Google Map URL'];
   const rows = [headers];
 
   filteredReviews.forEach(rev => {
     const key = getReviewKey(rev);
     const translation = translationCache[key] || '';
-    const status = addressedReviews.has(key) ? 'Addressed' : 'Open';
+    const violations = auditPolicyViolations(rev).join(', ') || 'None';
     
+    let statusText = 'Open';
+    if (addressedReviews.has(key)) statusText = 'Audited';
+    if (reportedReviews.has(key)) statusText = 'Reported';
+
     rows.push([
       `"${rev.reviewerName.replace(/"/g, '""')}"`,
       `"${rev.stars} Stars"`,
       `"${rev.publishAt.replace(/"/g, '""')}"`,
       `"${rev.text.replace(/"/g, '""')}"`,
       `"${translation.replace(/"/g, '""')}"`,
-      `"${status}"`,
+      `"${violations}"`,
+      `"${statusText}"`,
       `"${rev.reviewUrl.replace(/"/g, '""')}"`
     ]);
   });
@@ -929,16 +1118,16 @@ downloadCsvBtn.addEventListener('click', () => {
   
   const link = document.createElement("a");
   link.setAttribute("href", url);
-  link.setAttribute("download", `google_reviews_${businessInfo.title ? businessInfo.title.toLowerCase().replace(/[^a-z0-9]+/g, '_') : 'export'}_${Date.now()}.csv`);
+  link.setAttribute("download", `google_reviews_audit_${businessInfo.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now()}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
   
-  showToast('CSV report downloaded successfully!');
+  showToast('CSV Audit Sheet downloaded!');
 });
 
-// EXPORTER: Download Markdown/Text Report Document
+// EXPORTER: Download Markdown Removal Report with Appeal Templates
 downloadReportBtn.addEventListener('click', () => {
   if (filteredReviews.length === 0) return;
 
@@ -946,9 +1135,9 @@ downloadReportBtn.addEventListener('click', () => {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
   });
 
-  let report = `# GOOGLE MAPS REVIEWS ANALYSIS REPORT\n`;
+  let report = `# GOOGLE MAPS REVIEWS REMOVAL AUDIT REPORT\n`;
   report += `Generated on: ${timestamp}\n`;
-  report += `Prepared by: Sharim Studios ReviewAnalyzer\n\n`;
+  report += `Audit Scope:  Policy Violating Reviews\n\n`;
 
   report += `========================================================================\n`;
   report += `BUSINESS PROFILE OVERVIEW\n`;
@@ -958,110 +1147,84 @@ downloadReportBtn.addEventListener('click', () => {
   report += `Phone:          ${businessInfo.phone || 'Not listed'}\n`;
   report += `Email:          ${businessInfo.email || 'Not listed'}\n`;
   report += `Address:        ${businessInfo.address || 'Not listed'}\n`;
-  report += `Google Rating:  ${businessInfo.rating > 0 ? `${businessInfo.rating} / 5.0` : 'Not listed'}\n\n`;
+  report += `Rating score:   ${businessInfo.rating > 0 ? `${businessInfo.rating} / 5.0` : 'Not listed'}\n\n`;
 
-  // Stats Summary
+  // Stats
   const total = rawReviews.length;
-  const pos = rawReviews.filter(r => r.stars >= 4).length;
-  const mod = rawReviews.filter(r => r.stars === 3).length;
-  const neg = rawReviews.filter(r => r.stars <= 2).length;
+  const violationReviews = rawReviews.filter(rev => auditPolicyViolations(rev).length > 0);
   
   report += `========================================================================\n`;
-  report += `ANALYSIS & KEY STATS (TOTAL LOADED: ${total})\n`;
+  report += `AUDIT COUNTS SUMMARY\n`;
   report += `========================================================================\n`;
-  report += `- Positive Reviews (4-5★):  ${pos} (${Math.round(pos/total*100)}%)\n`;
-  report += `- Moderate Reviews (3★):    ${mod} (${Math.round(mod/total*100)}%)\n`;
-  report += `- Negative Reviews (1-2★):  ${neg} (${Math.round(neg/total*100)}%)\n\n`;
+  report += `- Total Scraped Reviews:        ${total}\n`;
+  report += `- Flagged Removal Candidates:   ${violationReviews.length} (${Math.round(violationReviews.length/total*100)}% of batch)\n\n`;
   
-  report += `Currently displaying ${filteredReviews.length} reviews matching selected filter criteria.\n\n`;
+  report += `Below are the ${filteredReviews.length} reviews matching your current filters, detailing Google Content Policy violations and appeal copy-paste reports.\n\n`;
 
   report += `========================================================================\n`;
-  report += `TARGET REVIEWS FOR ACTION (${filteredReviews.length})\n`;
+  report += `DETAILED REMOVAL CANDIDATES\n`;
   report += `========================================================================\n\n`;
 
   filteredReviews.forEach((rev, idx) => {
     const key = getReviewKey(rev);
     const translation = translationCache[key];
-    const isForeign = isProbablyNonEnglish(rev);
-    const status = addressedReviews.has(key) ? '✓ ADDRESSED / RESOLVED' : '☐ ACTION REQUIRED';
+    const violations = auditPolicyViolations(rev);
+    const hasViolations = violations.length > 0;
+    
+    let statusText = '☐ AUDIT PENDING';
+    if (addressedReviews.has(key)) statusText = '✓ AUDITED / CLOSED';
+    if (reportedReviews.has(key)) statusText = '🚩 REPORTED TO GOOGLE';
 
-    report += `Review #${idx + 1} | ${status}\n`;
+    report += `Case Entry #${idx + 1} | ${statusText}\n`;
     report += `------------------------------------------------------------------------\n`;
-    report += `Author:    ${rev.reviewerName}\n`;
-    report += `Rating:    ${'★'.repeat(rev.stars)}${'☆'.repeat(5-rev.stars)} (${rev.stars} Stars)\n`;
-    report += `Posted:    ${rev.publishAt}\n`;
+    report += `Reviewer:    ${rev.reviewerName}\n`;
+    report += `Rating:      ${'★'.repeat(rev.stars)}${'☆'.repeat(5-rev.stars)} (${rev.stars} Stars)\n`;
+    report += `Date Posted: ${rev.publishAt}\n`;
     if (rev.reviewUrl) {
-      report += `Link:      ${rev.reviewUrl}\n`;
+      report += `Maps URL:    ${rev.reviewUrl}\n`;
     }
     report += `\n`;
     
-    if (isForeign) {
-      report += `[Original Review Language: ${rev.reviewLanguage.toUpperCase() || 'Detected'}]\n`;
-      report += `Original Text:\n${rev.text}\n\n`;
-      report += `Translated Text (English):\n${translation || 'Translating...'}\n`;
+    if (isProbablyNonEnglish(rev)) {
+      report += `[Original Review text - Translated from ${rev.reviewLanguage.toUpperCase() || 'foreign language'}]\n`;
+      report += `Original:\n"${rev.text}"\n\n`;
+      report += `Translation:\n"${translation || 'Translation not loaded'}"\n\n`;
     } else {
-      report += `Review Text:\n${rev.text}\n`;
+      report += `Review Text:\n"${rev.text}"\n\n`;
+    }
+
+    if (hasViolations) {
+      report += `Identified Google Policy Violations:\n`;
+      violations.forEach(v => {
+        report += `  - ${v}\n`;
+      });
+      report += `\n`;
+      
+      report += `Google Appeal Template:\n`;
+      report += `--------------------------------------------------\n`;
+      report += generateAppealTemplate(rev, violations);
+      report += `\n--------------------------------------------------\n`;
+    } else {
+      report += `Policy Analysis: No automatic violations detected (Manual review recommended).\n`;
     }
     
-    report += `\nAction Response Notes / Draft:\n`;
-    report += `[                                                                    ]\n\n`;
-    report += `\n`;
+    report += `\n\n`;
   });
 
   report += `========================================================================\n`;
-  report += `End of Report - Sharim Studios Automation Suite\n`;
+  report += `End of removal audit report\n`;
   report += `========================================================================\n`;
 
-  // Trigger download of the TXT file
   const blob = new Blob([report], { type: 'text/plain;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   
   const link = document.createElement("a");
   link.setAttribute("href", url);
-  link.setAttribute("download", `${businessInfo.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_reviews_action_report.txt`);
+  link.setAttribute("download", `google_maps_reviews_removal_report_${businessInfo.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.txt`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 
-  showToast('Text action report downloaded successfully!');
+  showToast('Removal action report downloaded successfully!');
 });
-
-// Contact Modal Listeners (WhatsApp support)
-const contactModal = document.getElementById('contactModal');
-const openContactModalBtn = document.getElementById('openContactModalBtn');
-const closeModalBtn = document.getElementById('closeModalBtn');
-const contactForm = document.getElementById('contactForm');
-
-if (openContactModalBtn && contactModal && closeModalBtn && contactForm) {
-  openContactModalBtn.addEventListener('click', () => {
-    contactModal.classList.add('open');
-  });
-
-  closeModalBtn.addEventListener('click', () => {
-    contactModal.classList.remove('open');
-  });
-
-  contactModal.addEventListener('click', (e) => {
-    if (e.target === contactModal) {
-      contactModal.classList.remove('open');
-    }
-  });
-
-  contactForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    
-    const clientName = document.getElementById('clientName').value.trim();
-    const projectType = document.getElementById('projectType').value;
-    const projectDetails = document.getElementById('projectDetails').value.trim();
-    
-    const messageText = `Hello Sharim Studios! I would like to inquire about a custom project.\n\nName: ${clientName}\nProject Type: ${projectType}\nDetails: ${projectDetails}`;
-    const whatsappUrl = `https://wa.me/923361831110?text=${encodeURIComponent(messageText)}`;
-    
-    window.open(whatsappUrl, '_blank');
-    
-    contactForm.reset();
-    contactModal.classList.remove('open');
-    showToast('Redirecting to WhatsApp...');
-  });
-}
