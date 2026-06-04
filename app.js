@@ -176,6 +176,35 @@ toggleSidebarBtn.addEventListener('click', () => {
   appMain.classList.toggle('collapsed-sidebar');
 });
 
+// Helper to extract values by searching key patterns (case insensitive, ignoring underscores)
+function extractValueByPattern(obj, patterns) {
+  if (!obj || typeof obj !== 'object') return undefined;
+  const keys = Object.keys(obj);
+  
+  for (const pattern of patterns) {
+    const matchedKey = keys.find(k => {
+      const normalizedKey = k.toLowerCase().replace(/_/g, '').replace(/ /g, '');
+      const normalizedPattern = pattern.toLowerCase().replace(/_/g, '').replace(/ /g, '');
+      return normalizedKey === normalizedPattern || normalizedKey.includes(normalizedPattern);
+    });
+    
+    if (matchedKey !== undefined && obj[matchedKey] !== null && obj[matchedKey] !== undefined) {
+      const val = obj[matchedKey];
+      // If it's a nested object (e.g. author: { name: "..." }), try to extract sub-properties
+      if (typeof val === 'object' && !Array.isArray(val)) {
+        if (pattern === 'reviewer' || pattern === 'author') {
+          const nameVal = val.name || val.reviewerName || val.authorName || val.displayName || val.display_name;
+          if (nameVal) return nameVal;
+          const urlVal = val.url || val.link || val.profileUrl || val.profile_url;
+          if (urlVal) return urlVal;
+        }
+      }
+      return val;
+    }
+  }
+  return undefined;
+}
+
 // JSON Parser with normalization
 function processData(silent = false) {
   const inputVal = jsonInput.value.trim();
@@ -269,6 +298,7 @@ function processData(silent = false) {
       if (obj.cid) return obj.cid;
       if (obj.placeId) return obj.placeId;
       if (obj.placeCid) return obj.placeCid;
+      if (obj.place_cid) return obj.place_cid;
       if (obj.url && typeof obj.url === 'string' && obj.url.includes('cid=')) {
         const m = obj.url.match(/cid=(\d+)/);
         if (m) return m[1];
@@ -281,6 +311,7 @@ function processData(silent = false) {
         const firstRev = reviewsArr[0];
         if (firstRev.cid) return firstRev.cid;
         if (firstRev.placeCid) return firstRev.placeCid;
+        if (firstRev.place_cid) return firstRev.place_cid;
       }
       return '';
     };
@@ -288,12 +319,18 @@ function processData(silent = false) {
     const cidVal = findCid(extractedBiz, extractedReviews);
 
     rawReviews = extractedReviews.map((rev, index) => {
-      const starsVal = rev.stars !== undefined ? rev.stars : (rev.rating !== undefined ? rev.rating : (rev.reviewRating !== undefined ? rev.reviewRating : (rev.review_rating !== undefined ? rev.review_rating : (rev.score !== undefined ? rev.score : 3))));
+      // Safely extract stars
+      const rawStars = extractValueByPattern(rev, ['stars', 'rating', 'reviewRating', 'score', 'review_rating']);
+      const starsVal = rawStars !== undefined ? Number(rawStars) : 3;
+      const finalStars = Math.max(0, Math.min(5, Math.floor(starsVal || 3)));
       
-      const revId = rev.reviewId || rev.review_id || rev.id || '';
+      // Safely extract review ID
+      const revId = extractValueByPattern(rev, ['reviewId', 'review_id', 'id', 'review_key']);
       const finalRevId = revId || `rev_${index}_${Date.now()}`;
       
-      let reviewUrl = rev.reviewUrl || rev.review_url || rev.url || rev.link || rev.reviewLink || rev.review_link || '';
+      // Safely extract URLs
+      let reviewUrl = extractValueByPattern(rev, ['reviewUrl', 'review_url', 'url', 'link', 'reviewLink', 'review_link']);
+      const reviewerUrl = extractValueByPattern(rev, ['reviewerUrl', 'reviewer_url', 'authorUrl', 'author_url', 'reviewerLink', 'reviewer_link', 'authorLink', 'author_link', 'reviewerProfileUrl', 'reviewer_profile_url', 'authorProfileUrl', 'author_profile_url', 'profileUrl', 'profile_url']);
       
       const itemCid = rev.cid || rev.placeCid || rev.place_cid || cidVal;
       if (!reviewUrl && revId && itemCid) {
@@ -301,16 +338,23 @@ function processData(silent = false) {
         reviewUrl = `https://www.google.com/maps/reviews/data=!4m8!14m7!1m6!2s${itemCid}!2m2!1i203!2i182!3m1!1s${revId}`;
       }
       
+      // Safely extract other properties
+      const reviewerName = extractValueByPattern(rev, ['reviewerName', 'reviewer_name', 'name', 'authorName', 'author_name', 'author', 'reviewer', 'displayName', 'display_name']) || 'Anonymous';
+      const reviewerNumberOfReviews = extractValueByPattern(rev, ['reviewerNumberOfReviews', 'reviewer_number_of_reviews', 'reviewsCount', 'reviews_count', 'reviewerReviewsCount']) || '';
+      const text = extractValueByPattern(rev, ['text', 'reviewText', 'review_text', 'comment', 'review', 'body', 'textTranslated', 'text_translated']) || '';
+      const publishAt = extractValueByPattern(rev, ['publishAt', 'publish_at', 'publishedAt', 'published_at', 'publishedAtDate', 'date', 'publishedDate', 'published_date', 'time', 'relativeTime', 'relative_time', 'timeDescription', 'time_description']) || 'Recently';
+      const reviewLanguage = extractValueByPattern(rev, ['reviewLanguage', 'review_language', 'language', 'reviewLanguageCode', 'review_language_code', 'review_language']) || '';
+
       return {
         reviewId: finalRevId,
-        reviewerName: rev.reviewerName || rev.reviewer_name || rev.name || rev.authorName || rev.author_name || rev.author || rev.displayName || rev.display_name || 'Anonymous',
-        reviewerNumberOfReviews: rev.reviewerNumberOfReviews || rev.reviewer_number_of_reviews || rev.reviewsCount || rev.reviews_count || '',
-        stars: Number(starsVal),
-        text: rev.text || rev.reviewText || rev.review_text || rev.comment || rev.textTranslated || rev.text_translated || '',
-        publishAt: rev.publishAt || rev.published_at || rev.publishedAt || rev.published_at || rev.publishedAtDate || rev.date || rev.publishedDate || rev.published_date || 'Recently',
-        reviewLanguage: rev.reviewLanguage || rev.review_language || rev.language || rev.reviewLanguageCode || rev.review_language_code || '',
-        reviewUrl: reviewUrl,
-        reviewerUrl: rev.reviewerUrl || rev.reviewer_url || rev.authorUrl || rev.author_url || rev.reviewerLink || rev.reviewer_link || rev.authorLink || rev.author_link || rev.reviewerProfileUrl || rev.reviewer_profile_url || rev.authorProfileUrl || rev.author_profile_url || ''
+        reviewerName: String(reviewerName),
+        reviewerNumberOfReviews: String(reviewerNumberOfReviews),
+        stars: finalStars,
+        text: String(text),
+        publishAt: String(publishAt),
+        reviewLanguage: String(reviewLanguage),
+        reviewUrl: String(reviewUrl || ''),
+        reviewerUrl: String(reviewerUrl || '')
       };
     });
 
@@ -865,7 +909,8 @@ function renderReviewsFeed() {
       sentimentText = 'Negative';
     }
 
-    let starString = '★'.repeat(rev.stars) + '☆'.repeat(5 - rev.stars);
+    const starsNum = Math.max(0, Math.min(5, Math.floor(Number(rev.stars) || 3)));
+    let starString = '★'.repeat(starsNum) + '☆'.repeat(5 - starsNum);
     const initials = rev.reviewerName ? rev.reviewerName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : '?';
 
     // Render Policy Badges inside card
@@ -880,7 +925,10 @@ function renderReviewsFeed() {
 
     // Render original vs translated text columns (Side-by-side)
     let bodyHtml = '';
-    if (isForeign) {
+    const hasText = rev.text && rev.text.trim() !== '';
+    const displayedText = hasText ? escapeHtml(rev.text) : '<span style="color: var(--text-tertiary); font-style: italic;">(No review text comment provided)</span>';
+    
+    if (isForeign && hasText) {
       if (translation) {
         bodyHtml = `
           <div class="review-text-columns">
@@ -910,7 +958,7 @@ function renderReviewsFeed() {
       }
     } else {
       bodyHtml = `
-        <div class="review-text">${escapeHtml(rev.text)}</div>
+        <div class="review-text">${displayedText}</div>
       `;
     }
 
