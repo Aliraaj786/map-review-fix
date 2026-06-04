@@ -185,7 +185,7 @@ function extractValueByPattern(obj, patterns) {
     const matchedKey = keys.find(k => {
       const normalizedKey = k.toLowerCase().replace(/_/g, '').replace(/ /g, '');
       const normalizedPattern = pattern.toLowerCase().replace(/_/g, '').replace(/ /g, '');
-      return normalizedKey === normalizedPattern || normalizedKey.includes(normalizedPattern);
+      return normalizedKey === normalizedPattern;
     });
     
     if (matchedKey !== undefined && obj[matchedKey] !== null && obj[matchedKey] !== undefined) {
@@ -319,8 +319,15 @@ function processData(silent = false) {
     const cidVal = findCid(extractedBiz, extractedReviews);
 
     rawReviews = extractedReviews.map((rev, index) => {
-      // Safely extract stars
-      const rawStars = extractValueByPattern(rev, ['stars', 'rating', 'reviewRating', 'score', 'review_rating']);
+      // Safely extract stars - prioritize review-specific keys, avoid business-level 'rating'
+      let rawStars = extractValueByPattern(rev, ['stars', 'reviewRating', 'review_rating', 'reviewStars', 'review_stars', 'starRating', 'star_rating']);
+      if (rawStars === undefined) {
+        // Only use 'rating'/'score' if no place-level rating indicators exist on this object
+        const hasPlaceRating = rev.placeRating !== undefined || rev.totalScore !== undefined || rev.placeTotalScore !== undefined;
+        if (!hasPlaceRating) {
+          rawStars = extractValueByPattern(rev, ['rating', 'score']);
+        }
+      }
       const starsVal = rawStars !== undefined ? Number(rawStars) : 3;
       const finalStars = Math.max(0, Math.min(5, Math.floor(starsVal || 3)));
       
@@ -339,9 +346,20 @@ function processData(silent = false) {
       }
       
       // Safely extract other properties
-      const reviewerName = extractValueByPattern(rev, ['reviewerName', 'reviewer_name', 'name', 'authorName', 'author_name', 'author', 'reviewer', 'displayName', 'display_name']) || 'Anonymous';
-      const reviewerNumberOfReviews = extractValueByPattern(rev, ['reviewerNumberOfReviews', 'reviewer_number_of_reviews', 'reviewsCount', 'reviews_count', 'reviewerReviewsCount']) || '';
-      const text = extractValueByPattern(rev, ['text', 'reviewText', 'review_text', 'comment', 'review', 'body', 'textTranslated', 'text_translated']) || '';
+      // Reviewer name: try review-specific keys first, only use 'name' if it doesn't match business name
+      let reviewerName = extractValueByPattern(rev, ['reviewerName', 'reviewer_name', 'authorName', 'author_name', 'displayName', 'display_name', 'author', 'reviewer']);
+      if (!reviewerName) {
+        const nameVal = rev.name || rev.title;
+        const knownBizName = extractedBiz.title || extractedBiz.name || extractedBiz.businessName || '';
+        if (nameVal && String(nameVal) !== String(knownBizName)) {
+          reviewerName = nameVal;
+        }
+      }
+      reviewerName = reviewerName || 'Anonymous';
+      // Reviewer review count: exclude business-level 'reviewsCount' to avoid showing business total
+      const reviewerNumberOfReviews = extractValueByPattern(rev, ['reviewerNumberOfReviews', 'reviewer_number_of_reviews', 'reviewerReviewsCount', 'reviewer_reviews_count', 'authorReviewsCount']) || '';
+      // Review text: exclude 'review' pattern (it's a review ID hash in many scrapers)
+      const text = extractValueByPattern(rev, ['text', 'reviewText', 'review_text', 'comment', 'commentText', 'comment_text', 'body', 'textTranslated', 'text_translated']) || '';
       const publishAt = extractValueByPattern(rev, ['publishAt', 'publish_at', 'publishedAt', 'published_at', 'publishedAtDate', 'date', 'publishedDate', 'published_date', 'time', 'relativeTime', 'relative_time', 'timeDescription', 'time_description']) || 'Recently';
       const reviewLanguage = extractValueByPattern(rev, ['reviewLanguage', 'review_language', 'language', 'reviewLanguageCode', 'review_language_code', 'review_language']) || '';
 
@@ -963,7 +981,7 @@ function renderReviewsFeed() {
     }
 
     const card = document.createElement('div');
-    card.className = `review-card ${isAddressed ? 'addressed' : ''} ${isReported ? 'reported' : ''}`;
+    card.className = 'review-card';
     card.id = `card-${rev.reviewId}`;
 
     const nameHtml = rev.reviewerUrl ? `<a href="${escapeHtml(rev.reviewerUrl)}" target="_blank" class="reviewer-name-link">${escapeHtml(rev.reviewerName)}</a>` : escapeHtml(rev.reviewerName);
@@ -990,17 +1008,6 @@ function renderReviewsFeed() {
       </div>
 
       <div class="review-card-actions">
-        <div class="card-toggles">
-          <label class="action-checkbox-label">
-            <input type="checkbox" class="addressed-checkbox" ${isAddressed ? 'checked' : ''} data-key="${escapeHtml(key)}" />
-            Audit Complete
-          </label>
-          <label class="action-checkbox-label reported-label" style="color: var(--color-flag)">
-            <input type="checkbox" class="reported-checkbox" ${isReported ? 'checked' : ''} data-key="${escapeHtml(key)}" />
-            Reported to Google 🚩
-          </label>
-        </div>
-        
         <div class="card-action-links">
           <button class="card-action-link btn-copy-card-text" data-key="${escapeHtml(key)}">📋 Copy Details</button>
           ${violations.length > 0 ? `<button class="card-action-link btn-appeal-copy" data-key="${escapeHtml(key)}">🚩 Copy Appeal Template</button>` : ''}
@@ -1010,34 +1017,6 @@ function renderReviewsFeed() {
       </div>
     `;
 
-    // Audit Complete Toggle
-    const checkbox = card.querySelector('.addressed-checkbox');
-    checkbox.addEventListener('change', (e) => {
-      const keyVal = e.target.getAttribute('data-key');
-      if (e.target.checked) {
-        addressedReviews.add(keyVal);
-        card.classList.add('addressed');
-      } else {
-        addressedReviews.delete(keyVal);
-        card.classList.remove('addressed');
-      }
-      updateTabCounts();
-    });
-
-    // Reported Toggle
-    const reportedCheckbox = card.querySelector('.reported-checkbox');
-    reportedCheckbox.addEventListener('change', (e) => {
-      const keyVal = e.target.getAttribute('data-key');
-      if (e.target.checked) {
-        reportedReviews.add(keyVal);
-        card.classList.add('reported');
-        showToast('Marked as Reported to Google for removal!');
-      } else {
-        reportedReviews.delete(keyVal);
-        card.classList.remove('reported');
-      }
-      updateTabCounts();
-    });
 
     // Copy details button
     const copyCardBtn = card.querySelector('.btn-copy-card-text');
@@ -1164,9 +1143,7 @@ copyClipboardBtn.addEventListener('click', () => {
     const translation = translationCache[key] || '';
     const violations = auditPolicyViolations(rev).join(', ') || 'None';
     
-    let statusText = 'Open';
-    if (addressedReviews.has(key)) statusText = 'Audited';
-    if (reportedReviews.has(key)) statusText = 'Reported 🚩';
+    const statusText = violations !== 'None' ? 'Violation Candidate 🚩' : 'Clean';
     
     rows.push([
       rev.reviewerName,
@@ -1198,9 +1175,7 @@ downloadCsvBtn.addEventListener('click', () => {
     const translation = translationCache[key] || '';
     const violations = auditPolicyViolations(rev).join(', ') || 'None';
     
-    let statusText = 'Open';
-    if (addressedReviews.has(key)) statusText = 'Audited';
-    if (reportedReviews.has(key)) statusText = 'Reported';
+    const statusText = violations !== 'None' ? 'Violation Candidate' : 'Clean';
 
     rows.push([
       `"${rev.reviewerName.replace(/"/g, '""')}"`,
@@ -1273,9 +1248,8 @@ downloadReportBtn.addEventListener('click', () => {
     const violations = auditPolicyViolations(rev);
     const hasViolations = violations.length > 0;
     
-    let statusText = '☐ AUDIT PENDING';
-    if (addressedReviews.has(key)) statusText = '✓ AUDITED / CLOSED';
-    if (reportedReviews.has(key)) statusText = '🚩 REPORTED TO GOOGLE';
+    const hasViolationsForStatus = violations.length > 0;
+    const statusText = hasViolationsForStatus ? '🚩 VIOLATION CANDIDATE' : '☐ CLEAN';
 
     report += `Case Entry #${idx + 1} | ${statusText}\n`;
     report += `------------------------------------------------------------------------\n`;
