@@ -1,0 +1,12 @@
+{
+  "name": "gmaps-review-analyzer",
+  "version": "1.0.0",
+  "description": "Google Maps Reviews Analyzer & Translator",
+  "main": "index.html",
+  "scripts": {
+    "dev": "npx serve ."
+  },
+  "keywords": [],
+  "author": "Sharim Studios",
+  "license": "ISC"
+}
